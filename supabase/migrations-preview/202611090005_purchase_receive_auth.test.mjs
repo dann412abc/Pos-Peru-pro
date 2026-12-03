@@ -34,10 +34,11 @@ test('idempotency uses a transaction lock and compares the full JSONB payload ha
   assert.match(sql, /'repetida',true/);
 });
 
-test('purchase receipt hash column and variant identifier match historical schema types', () => {
+test('purchase receipt uses the prerequisite hash column and historical variant identifier type', () => {
   assert.match(sql, /column_name='payload_hash'/);
   assert.match(sql, /c\.payload_hash/);
-  assert.match(sql, /ADD COLUMN IF NOT EXISTS payload_hash text/);
+  // The base schema already owns payload_hash (varchar(32)); this RPC must verify and use it, not redefine it as text.
+  assert.doesNotMatch(sql, /ADD COLUMN IF NOT EXISTS payload_hash text/);
   assert.match(sql, /variant_id integer/);
   assert.doesNotMatch(sql, /variant_id bigint|::bigint/);
   assert.doesNotMatch(sql, /NULLIF\(line->>'varianteId',''\)::bigint/);
