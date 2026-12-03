@@ -66,8 +66,31 @@ export async function supabaseAuthLogout(accessToken: string): Promise<void> {
 }
 export async function supabaseAuthRecover(email: string): Promise<void> {
   try {
-    await axios.post(`${EDGE}/auth/recover`, { email: email.trim().toLowerCase(), redirect_to: `${window.location.origin}/login` }, { timeout: 15000 });
+    await axios.post(`${EDGE}/auth/recover`, { email: email.trim().toLowerCase() }, { timeout: 15000 });
   } catch (error) {
     throw new Error(authErrorMessage(error, 'No se pudo solicitar la recuperación.'));
+  }
+}
+
+export async function supabaseAuthVerifyRecovery(tokenHash: string): Promise<SupabaseSession> {
+  try {
+    const response = await axios.post(`${EDGE}/auth/recovery/verify`, { token_hash: tokenHash }, { timeout: 15000 });
+    if (!response.data?.access_token || !response.data?.refresh_token) {
+      throw new Error('No se pudo validar el enlace de recuperación.');
+    }
+    return response.data;
+  } catch (error) {
+    throw new Error(authErrorMessage(error, 'El enlace de recuperación no es válido o ya venció.'));
+  }
+}
+
+export async function supabaseAuthUpdatePassword(accessToken: string, password: string): Promise<void> {
+  try {
+    await axios.post(`${EDGE}/auth/recovery/update-password`, { password }, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000,
+    });
+  } catch (error) {
+    throw new Error(authErrorMessage(error, 'No se pudo actualizar la contraseña.'));
   }
 }
