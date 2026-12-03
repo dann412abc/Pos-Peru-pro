@@ -81,9 +81,9 @@ describe('Supabase Auth lifecycle endpoints', () => {
     const res = await onRequest(ctx(['auth', 'logout'], req, env));
     expect(res.status).toBe(401);
   });
-  it('recuperación no revela si el correo existe y dirige al formulario de restablecimiento del mismo host', async () => {
+  it('recuperación dirige los Preview de Cloudflare al deployment estable y conserva el host en otros dominios', async () => {
     let captured;
-    const req = new Request('https://preview.pos.test/api/edge/auth/recover', {
+    const req = new Request('https://preview.pos-peru-pro.pages.dev/api/edge/auth/recover', {
       method: 'POST', body: JSON.stringify({ email: 'cliente@example.com', redirect_to: 'https://sitio-malicioso.test' }),
     });
     globalThis.fetch = async (url, init) => {
@@ -96,7 +96,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
       expect((await res.json()).message).toContain('Si el correo está registrado');
       const recoveryUrl = new URL(captured.url);
       expect(recoveryUrl.origin + recoveryUrl.pathname).toBe('https://example.supabase.co/auth/v1/recover');
-      expect(recoveryUrl.searchParams.get('redirect_to')).toBe('https://preview.pos.test/reset-password');
+      expect(recoveryUrl.searchParams.get('redirect_to')).toBe('https://work-returns-register-1-44-7.pos-peru-pro.pages.dev/reset-password');
       expect(captured.body).toEqual({ email: 'cliente@example.com' });
       expect(captured.url).not.toContain('sitio-malicioso');
     } finally { globalThis.fetch = originalFetch; }
