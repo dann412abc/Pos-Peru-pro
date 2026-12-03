@@ -47,13 +47,41 @@ function validSupabaseConfig(env) {
   } catch { return null; }
 }
 
+const PREVIEW_PAGES_HOST = 'pos-peru-pro.pages.dev';
+const REQUIRED_PREVIEW_SUPABASE_HOST = 'wcmlpsofikffcwijnuut.supabase.co';
+
+function isProjectPagesPreview(requestUrl) {
+  return requestUrl.hostname.endsWith(`.${PREVIEW_PAGES_HOST}`)
+    && requestUrl.hostname !== PREVIEW_PAGES_HOST;
+}
+
 export async function onRequest({ request, env, params }) {
   const segments = Array.isArray(params?.path) ? params.path : [];
   const route = segments.join('/');
   const supabase = validSupabaseConfig(env);
+  const requestUrl = new URL(request.url);
+  const isPreview = isProjectPagesPreview(requestUrl);
+  const previewSupabaseReady = !isPreview || supabase?.hostname === REQUIRED_PREVIEW_SUPABASE_HOST;
 
   if (request.method === 'GET' && route === 'health') {
-    return json({ ok: true, service: 'mi-carrito-pos-edge-api', mode: 'migration', supabaseConfigured: Boolean(supabase) });
+    return json({
+      ok: previewSupabaseReady,
+      service: 'mi-carrito-pos-edge-api',
+      mode: 'migration',
+      supabaseConfigured: Boolean(supabase),
+      previewStagingOnly: isPreview,
+      previewProjectReady: previewSupabaseReady,
+      requiredPreviewProject: isPreview ? 'Controla-Ventas-Staging' : undefined,
+    }, previewSupabaseReady ? 200 : 503);
+  }
+  // A Pages Preview must never authenticate against the production Supabase project.
+  // Block every Supabase-backed route until Preview variables point to isolated Staging.
+  if (isPreview && !previewSupabaseReady) {
+    return json({
+      error: 'PREVIEW_SUPABASE_PROJECT_MISMATCH',
+      message: 'El entorno Preview está conectado a un proyecto Supabase distinto de Controla-Ventas-Staging. Configura SUPABASE_URL y SUPABASE_ANON_KEY de Staging en Cloudflare Pages > Preview.',
+      requiredProject: 'Controla-Ventas-Staging',
+    }, 503);
   }
   if (!supabase) return json({ error: 'SUPABASE_CONFIGURATION_MISSING', message: 'Configura SUPABASE_URL y SUPABASE_ANON_KEY en Cloudflare.' }, 503);
 
