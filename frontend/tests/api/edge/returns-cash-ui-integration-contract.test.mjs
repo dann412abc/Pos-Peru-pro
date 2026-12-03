@@ -6,7 +6,7 @@ const returnsPage = readFileSync(new URL('../../../src/pages/Devoluciones.tsx', 
 const returnsClient = readFileSync(new URL('../../../src/api/supabaseReturns.ts', import.meta.url), 'utf8');
 const cashPage = readFileSync(new URL('../../../src/pages/CierreCaja.tsx', import.meta.url), 'utf8');
 const cashClient = readFileSync(new URL('../../../src/api/supabaseCash.ts', import.meta.url), 'utf8');
-const edge = readFileSync(new URL('./[[path]].js', import.meta.url), 'utf8');
+const edge = readFileSync(new URL('../../../functions/api/edge/[[path]].js', import.meta.url), 'utf8');
 const cashSql = readFileSync(new URL('../../../..//supabase/migrations-preview/202611070045_cash_refund_reconciliation_auth.sql', import.meta.url), 'utf8');
 const returnsSql = readFileSync(new URL('../../../..//supabase/migrations-preview/202611090012_returns_transactional_writer_auth.sql', import.meta.url), 'utf8');
 
