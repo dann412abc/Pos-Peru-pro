@@ -105,13 +105,72 @@ export async function onRequest({ request, env, params }) {
     try { body = await request.json(); } catch { return json({ error: 'INVALID_JSON' }, 400); }
     if (typeof body.email !== 'string' || !body.email.includes('@')) return json({ error: 'EMAIL_REQUIRED', message: 'Ingresa un correo válido.' }, 400);
     try {
+      // El destino se deriva del mismo hostname que atiende la API; nunca se acepta un redirect externo del navegador.
+      const redirectTo = new URL('/reset-password', request.url).toString();
       const response = await fetch(new URL('/auth/v1/recover', supabase), {
         method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ email: body.email.trim().toLowerCase(), redirect_to: body.redirect_to }),
+        body: JSON.stringify({ email: body.email.trim().toLowerCase(), redirect_to: redirectTo }),
       });
-      if (!response.ok) return json({ error: 'RECOVERY_REQUEST_FAILED', message: 'No se pudo solicitar la recuperación.' }, response.status === 429 ? 429 : 502);
+      if (!response.ok) return json({ error: 'RECOVERY_REQUEST_FAILED', message: response.status === 429
+        ? 'Se alcanzó el límite de correos de recuperación. Espera antes de volver a intentarlo.'
+        : 'No se pudo solicitar la recuperación.' }, response.status === 429 ? 429 : 502);
       return json({ ok: true, message: 'Si el correo está registrado, recibirás instrucciones para recuperar tu contraseña.' });
-    } catch { return json({ error: 'AUTH_PROVIDER_UNAVAILABLE' }, 502); }
+    } catch { return json({ error: 'AUTH_PROVIDER_UNAVAILABLE', message: 'No se pudo contactar con el servicio de autenticación.' }, 502); }
+  }
+
+  if (request.method === 'POST' && route === 'auth/recovery/verify') {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'INVALID_JSON' }, 400); }
+    if (typeof body.token_hash !== 'string' || !body.token_hash.trim() || body.token_hash.length > 4096) {
+      return json({ error: 'RECOVERY_TOKEN_REQUIRED', message: 'El enlace de recuperación está incompleto.' }, 400);
+    }
+    try {
+      const response = await fetch(new URL('/auth/v1/verify', supabase), {
+        method: 'POST',
+        headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({ token_hash: body.token_hash.trim(), type: 'recovery' }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const limited = response.status === 429;
+        return json({ error: limited ? 'RECOVERY_RATE_LIMITED' : 'RECOVERY_LINK_INVALID',
+          message: limited ? 'Se alcanzó el límite de intentos. Espera antes de volver a intentarlo.'
+            : 'El enlace de recuperación no es válido o ya venció. Solicita uno nuevo.' }, limited ? 429 : 400);
+      }
+      if (typeof payload.access_token !== 'string' || !payload.access_token ||
+          typeof payload.refresh_token !== 'string' || !payload.refresh_token) {
+        return json({ error: 'RECOVERY_SESSION_MISSING', message: 'No se pudo validar el enlace de recuperación.' }, 502);
+      }
+      return json({ access_token: payload.access_token, refresh_token: payload.refresh_token,
+        expires_in: payload.expires_in, token_type: payload.token_type });
+    } catch { return json({ error: 'AUTH_PROVIDER_UNAVAILABLE', message: 'No se pudo validar el enlace de recuperación.' }, 502); }
+  }
+
+  if (request.method === 'POST' && route === 'auth/recovery/update-password') {
+    const token = getBearer(request);
+    if (!token) return json({ error: 'UNAUTHORIZED', message: 'El enlace de recuperación ya no es válido. Solicita uno nuevo.' }, 401);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: 'INVALID_JSON' }, 400); }
+    if (typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 256) {
+      return json({ error: 'INVALID_NEW_PASSWORD', message: 'La contraseña debe tener al menos 8 caracteres.' }, 400);
+    }
+    try {
+      const response = await fetch(new URL('/auth/v1/user', supabase), {
+        method: 'PUT',
+        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ password: body.password }),
+      });
+      if (!response.ok) {
+        const expired = response.status === 401 || response.status === 403;
+        const limited = response.status === 429;
+        return json({ error: expired ? 'RECOVERY_SESSION_EXPIRED' : limited ? 'RECOVERY_RATE_LIMITED' : 'PASSWORD_UPDATE_FAILED',
+          message: expired ? 'El enlace de recuperación venció. Solicita uno nuevo.'
+            : limited ? 'Se alcanzó el límite de intentos. Espera antes de volver a intentarlo.'
+            : 'No se pudo actualizar la contraseña. Verifica que cumpla los requisitos de seguridad.' },
+          expired ? 401 : limited ? 429 : 400);
+      }
+      return json({ ok: true, message: 'La contraseña se actualizó correctamente.' });
+    } catch { return json({ error: 'AUTH_PROVIDER_UNAVAILABLE', message: 'No se pudo actualizar la contraseña.' }, 502); }
   }
 
   if (request.method === 'GET' && route === 'auth/me') {
