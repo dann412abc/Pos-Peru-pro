@@ -94,9 +94,11 @@ describe('Supabase Auth lifecycle endpoints', () => {
       const res = await onRequest(ctx(['auth', 'recover'], req, env));
       expect(res.status).toBe(200);
       expect((await res.json()).message).toContain('Si el correo está registrado');
-      expect(captured.url).toBe('https://example.supabase.co/auth/v1/recover');
-      expect(captured.body.redirect_to).toBe('https://preview.pos.test/reset-password');
-      expect(captured.body.redirect_to).not.toContain('sitio-malicioso');
+      const recoveryUrl = new URL(captured.url);
+      expect(recoveryUrl.origin + recoveryUrl.pathname).toBe('https://example.supabase.co/auth/v1/recover');
+      expect(recoveryUrl.searchParams.get('redirect_to')).toBe('https://preview.pos.test/reset-password');
+      expect(captured.body).toEqual({ email: 'cliente@example.com' });
+      expect(captured.url).not.toContain('sitio-malicioso');
     } finally { globalThis.fetch = originalFetch; }
   });
 
