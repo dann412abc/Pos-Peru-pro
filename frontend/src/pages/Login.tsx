@@ -3,7 +3,7 @@ import { useNavigate, Navigate } from 'react-router-dom';
 import { Store, User, Lock, LogIn } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import { ES_MODO_DEMO } from '../api/client';
+import { ES_MODO_DEMO, ES_SUPABASE_AUTH } from '../api/client';
 import { supabaseAuthRecover } from '../api/supabaseAuth';
 
 export default function Login() {
@@ -14,7 +14,7 @@ export default function Login() {
   const [cargando, setCargando] = useState(false);
   const [recuperando, setRecuperando] = useState(false);
   const [correoRecuperacion, setCorreoRecuperacion] = useState('');
-  const usaSupabaseAuth = import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+  const usaSupabaseAuth = ES_SUPABASE_AUTH;
 
   if (usuario) return <Navigate to="/venta-rapida" replace />;
 
