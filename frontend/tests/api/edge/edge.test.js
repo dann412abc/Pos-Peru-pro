@@ -98,7 +98,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
       method: 'POST', body: JSON.stringify({ email: 'cliente@example.com', redirect_to: 'https://sitio-malicioso.test' }),
     });
     globalThis.fetch = async (url, init) => {
-      captured = { url: String(url), body: JSON.parse(init.body) };
+      captured = { url: String(url), init, body: JSON.parse(init.body) };
       return new Response('', { status: 200 });
     };
     try {
