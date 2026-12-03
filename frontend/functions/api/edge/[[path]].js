@@ -107,9 +107,11 @@ export async function onRequest({ request, env, params }) {
     try {
       // El destino se deriva del mismo hostname que atiende la API; nunca se acepta un redirect externo del navegador.
       const redirectTo = new URL('/reset-password', request.url).toString();
-      const response = await fetch(new URL('/auth/v1/recover', supabase), {
+      const recoverUrl = new URL('/auth/v1/recover', supabase);
+      recoverUrl.searchParams.set('redirect_to', redirectTo);
+      const response = await fetch(recoverUrl, {
         method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ email: body.email.trim().toLowerCase(), redirect_to: redirectTo }),
+        body: JSON.stringify({ email: body.email.trim().toLowerCase() }),
       });
       if (!response.ok) return json({ error: 'RECOVERY_REQUEST_FAILED', message: response.status === 429
         ? 'Se alcanzó el límite de correos de recuperación. Espera antes de volver a intentarlo.'
