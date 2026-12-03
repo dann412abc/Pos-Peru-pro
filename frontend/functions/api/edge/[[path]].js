@@ -39,7 +39,7 @@ async function stockMovementRpcResponse(response, bodyText) {
 }
 
 function validSupabaseConfig(env) {
-  if (!env.SUPABASE_URL || !edgeEnv.SUPABASE_ANON_KEY) return null;
+  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
   try {
     const url = new URL(env.SUPABASE_URL);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
