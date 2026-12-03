@@ -98,6 +98,7 @@ export default function ResetPassword() {
     setStatus('saving');
     try {
       await supabaseAuthUpdatePassword(accessToken, password);
+      setAccessToken('');
       setPassword('');
       setConfirmPassword('');
       setStatus('done');
