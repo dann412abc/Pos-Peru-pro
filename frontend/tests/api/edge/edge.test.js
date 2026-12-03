@@ -24,7 +24,7 @@ describe('Cloudflare Edge API foundation', () => {
       const req = new Request('https://work-returns-register-1-44-7.pos-peru-pro.pages.dev/api/edge/auth/recover', {
         method: 'POST', body: JSON.stringify({ email: 'qa@example.com' }),
       });
-      const res = await onRequest(ctx(['auth', 'recover'], req, stagingEnv));
+      const res = await onRequest(ctx(['auth', 'recover'], req, env));
       expect(res.status).toBe(503);
       expect((await res.json()).error).toBe('PREVIEW_SUPABASE_PROJECT_MISMATCH');
       expect(called).toBe(false);
@@ -96,7 +96,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
     const res = await onRequest(ctx(['auth', 'logout'], req, env));
     expect(res.status).toBe(401);
   });
-  it('recuperación dirige los Preview de Cloudflare al deployment estable y conserva el host en otros dominios', async () => {
+  it('recuperación dirige los Preview de Cloudflare al deployment estable cuando usa Staging', async () => {
     let captured;
     const stagingEnv = { SUPABASE_URL: 'https://wcmlpsofikffcwijnuut.supabase.co', SUPABASE_ANON_KEY: 'staging-anon' };
     const req = new Request('https://preview.pos-peru-pro.pages.dev/api/edge/auth/recover', {
@@ -107,7 +107,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
       return new Response('', { status: 200 });
     };
     try {
-      const res = await onRequest(ctx(['auth', 'recover'], req, env));
+      const res = await onRequest(ctx(['auth', 'recover'], req, stagingEnv));
       expect(res.status).toBe(200);
       expect((await res.json()).message).toContain('Si el correo está registrado');
       const recoveryUrl = new URL(captured.url);
