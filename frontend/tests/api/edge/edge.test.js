@@ -81,13 +81,85 @@ describe('Supabase Auth lifecycle endpoints', () => {
     const res = await onRequest(ctx(['auth', 'logout'], req, env));
     expect(res.status).toBe(401);
   });
-  it('recuperación no revela si el correo existe', async () => {
-    const req = new Request('https://pos.test/api/edge/auth/recover', { method: 'POST', body: JSON.stringify({ email: 'cliente@example.com' }) });
-    globalThis.fetch = async () => new Response('', { status: 200 });
+  it('recuperación no revela si el correo existe y dirige al formulario de restablecimiento del mismo host', async () => {
+    let captured;
+    const req = new Request('https://preview.pos.test/api/edge/auth/recover', {
+      method: 'POST', body: JSON.stringify({ email: 'cliente@example.com', redirect_to: 'https://sitio-malicioso.test' }),
+    });
+    globalThis.fetch = async (url, init) => {
+      captured = { url: String(url), body: JSON.parse(init.body) };
+      return new Response('', { status: 200 });
+    };
     try {
       const res = await onRequest(ctx(['auth', 'recover'], req, env));
       expect(res.status).toBe(200);
       expect((await res.json()).message).toContain('Si el correo está registrado');
+      expect(captured.url).toBe('https://example.supabase.co/auth/v1/recover');
+      expect(captured.body.redirect_to).toBe('https://preview.pos.test/reset-password');
+      expect(captured.body.redirect_to).not.toContain('sitio-malicioso');
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
+  it('verifica token_hash como recovery y devuelve solo la sesión temporal', async () => {
+    let captured;
+    globalThis.fetch = async (url, init) => {
+      captured = { url: String(url), body: JSON.parse(init.body) };
+      return new Response(JSON.stringify({ access_token: 'temporary-access', refresh_token: 'temporary-refresh', expires_in: 3600 }), { status: 200 });
+    };
+    try {
+      const req = new Request('https://preview.pos.test/api/edge/auth/recovery/verify', {
+        method: 'POST', body: JSON.stringify({ token_hash: 'one-time-hash' }),
+      });
+      const res = await onRequest(ctx(['auth', 'recovery', 'verify'], req, env));
+      expect(res.status).toBe(200);
+      expect(captured.url).toBe('https://example.supabase.co/auth/v1/verify');
+      expect(captured.body).toEqual({ token_hash: 'one-time-hash', type: 'recovery' });
+      expect((await res.json()).access_token).toBe('temporary-access');
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
+  it('no expone detalles del proveedor cuando el enlace de recuperación venció', async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ msg: 'sensitive provider detail' }), { status: 403 });
+    try {
+      const req = new Request('https://preview.pos.test/api/edge/auth/recovery/verify', {
+        method: 'POST', body: JSON.stringify({ token_hash: 'expired-hash' }),
+      });
+      const res = await onRequest(ctx(['auth', 'recovery', 'verify'], req, env));
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toContain('no es válido o ya venció');
+      expect(JSON.stringify(body)).not.toContain('sensitive provider detail');
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
+  it('actualiza contraseña con Bearer temporal y no permite peticiones sin sesión', async () => {
+    const missing = new Request('https://preview.pos.test/api/edge/auth/recovery/update-password', {
+      method: 'POST', body: JSON.stringify({ password: 'NuevaClave2026' }),
+    });
+    const rejected = await onRequest(ctx(['auth', 'recovery', 'update-password'], missing, env));
+    expect(rejected.status).toBe(401);
+
+    const tooShort = new Request('https://preview.pos.test/api/edge/auth/recovery/update-password', {
+      method: 'POST', headers: { authorization: 'Bearer recovery-session' }, body: JSON.stringify({ password: 'short' }),
+    });
+    expect((await onRequest(ctx(['auth', 'recovery', 'update-password'], tooShort, env))).status).toBe(400);
+
+    let captured;
+    globalThis.fetch = async (url, init) => {
+      captured = { url: String(url), init, body: JSON.parse(init.body) };
+      return new Response(JSON.stringify({ id: 'user-id' }), { status: 200 });
+    };
+    try {
+      const req = new Request('https://preview.pos.test/api/edge/auth/recovery/update-password', {
+        method: 'POST', headers: { authorization: 'Bearer recovery-session' }, body: JSON.stringify({ password: 'NuevaClaveSegura2026' }),
+      });
+      const res = await onRequest(ctx(['auth', 'recovery', 'update-password'], req, env));
+      expect(res.status).toBe(200);
+      expect(captured.url).toBe('https://example.supabase.co/auth/v1/user');
+      expect(captured.init.method).toBe('PUT');
+      expect(captured.init.headers.authorization).toBe('Bearer recovery-session');
+      expect(captured.body.password).toBe('NuevaClaveSegura2026');
+      expect((await res.json()).ok).toBe(true);
     } finally { globalThis.fetch = originalFetch; }
   });
 });
