@@ -40,7 +40,7 @@ export default function Login() {
     if (!correoRecuperacion.trim() || !correoRecuperacion.includes('@')) { toast.error('Ingresa un correo válido'); return; }
     setRecuperando(true);
     try { await supabaseAuthRecover(correoRecuperacion); toast.success('Si el correo está registrado, recibirás instrucciones para recuperar tu contraseña.'); }
-    catch { toast.error('No se pudo solicitar la recuperación. Verifica la configuración de correo de Supabase.'); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo solicitar la recuperación.'); }
     finally { setRecuperando(false); }
   }
 
