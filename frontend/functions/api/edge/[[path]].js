@@ -39,7 +39,7 @@ async function stockMovementRpcResponse(response, bodyText) {
 }
 
 function validSupabaseConfig(env) {
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return null;
+  if (!env.SUPABASE_URL || !edgeEnv.SUPABASE_ANON_KEY) return null;
   try {
     const url = new URL(env.SUPABASE_URL);
     if (url.protocol !== 'https:' || url.username || url.password) return null;
@@ -49,6 +49,9 @@ function validSupabaseConfig(env) {
 
 const PREVIEW_PAGES_HOST = 'pos-peru-pro.pages.dev';
 const REQUIRED_PREVIEW_SUPABASE_HOST = 'wcmlpsofikffcwijnuut.supabase.co';
+const PREVIEW_STAGING_SUPABASE_URL = 'https://wcmlpsofikffcwijnuut.supabase.co';
+// Public, low-privilege Supabase key. This is not a service_role/secret key.
+const PREVIEW_STAGING_PUBLISHABLE_KEY = 'sb_publishable_5pP6SgEcQKjXle5MD1ezIA_v3qlfzlJ';
 
 function isProjectPagesPreview(requestUrl) {
   return requestUrl.hostname.endsWith(`.${PREVIEW_PAGES_HOST}`)
@@ -58,9 +61,14 @@ function isProjectPagesPreview(requestUrl) {
 export async function onRequest({ request, env, params }) {
   const segments = Array.isArray(params?.path) ? params.path : [];
   const route = segments.join('/');
-  const supabase = validSupabaseConfig(env);
   const requestUrl = new URL(request.url);
   const isPreview = isProjectPagesPreview(requestUrl);
+  // Preview is deliberately pinned to isolated Staging, regardless of inherited
+  // Cloudflare Preview variables. Production hostnames continue using their own env.
+  const edgeEnv = isPreview
+    ? { ...env, SUPABASE_URL: PREVIEW_STAGING_SUPABASE_URL, SUPABASE_ANON_KEY: PREVIEW_STAGING_PUBLISHABLE_KEY }
+    : env;
+  const supabase = validSupabaseConfig(edgeEnv);
   const previewSupabaseReady = !isPreview || supabase?.hostname === REQUIRED_PREVIEW_SUPABASE_HOST;
 
   if (request.method === 'GET' && route === 'health') {
@@ -94,7 +102,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL('/auth/v1/token?grant_type=password', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ email: body.email.trim().toLowerCase(), password: body.password }),
       });
       const payload = await response.json().catch(() => ({}));
@@ -109,7 +117,7 @@ export async function onRequest({ request, env, params }) {
     if (typeof body.refresh_token !== 'string' || !body.refresh_token) return json({ error: 'REFRESH_TOKEN_REQUIRED' }, 400);
     try {
       const response = await fetch(new URL('/auth/v1/token?grant_type=refresh_token', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ refresh_token: body.refresh_token }),
       });
       const payload = await response.json().catch(() => ({}));
@@ -122,7 +130,7 @@ export async function onRequest({ request, env, params }) {
     const token = getBearer(request);
     if (!token) return json({ error: 'UNAUTHORIZED' }, 401);
     try {
-      const response = await fetch(new URL('/auth/v1/logout', supabase), { method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}` } });
+      const response = await fetch(new URL('/auth/v1/logout', supabase), { method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}` } });
       if (!response.ok) return json({ error: 'AUTH_LOGOUT_FAILED' }, response.status === 401 ? 401 : 502);
       return json({ ok: true });
     } catch { return json({ error: 'AUTH_PROVIDER_UNAVAILABLE' }, 502); }
@@ -146,7 +154,7 @@ export async function onRequest({ request, env, params }) {
       const recoverUrl = new URL('/auth/v1/recover', supabase);
       recoverUrl.searchParams.set('redirect_to', redirectTo);
       const response = await fetch(recoverUrl, {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ email: body.email.trim().toLowerCase() }),
       });
       if (!response.ok) return json({ error: 'RECOVERY_REQUEST_FAILED', message: response.status === 429
@@ -165,7 +173,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/auth/v1/verify', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ token_hash: body.token_hash.trim(), type: 'recovery' }),
       });
       const payload = await response.json().catch(() => ({}));
@@ -195,7 +203,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/auth/v1/user', supabase), {
         method: 'PUT',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ password: body.password }),
       });
       if (!response.ok) {
@@ -216,7 +224,7 @@ export async function onRequest({ request, env, params }) {
     if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
     try {
       const response = await fetch(new URL('/auth/v1/user', supabase), {
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}` },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}` },
       });
       if (!response.ok) return json({ error: 'INVALID_SESSION', message: 'La sesión Supabase no es válida o expiró.' }, 401);
       const user = await response.json();
@@ -234,7 +242,7 @@ export async function onRequest({ request, env, params }) {
       const response = await fetch(new URL('/rest/v1/rpc/pos_mi_perfil_auth', supabase), {
         method: 'POST',
         headers: {
-          apikey: env.SUPABASE_ANON_KEY,
+          apikey: edgeEnv.SUPABASE_ANON_KEY,
           authorization: `Bearer ${token}`,
           'content-type': 'application/json',
           'accept-profile': 'public',
@@ -273,7 +281,7 @@ export async function onRequest({ request, env, params }) {
     }
     const response = await fetch(new URL('/rest/v1/rpc/pos_catalogo_mutar_auth', supabase), {
       method: 'POST',
-      headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+      headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
       body: JSON.stringify({ p_action: body.action, p_payload: body.payload }),
     }).catch(() => null);
     if (!response) return json({ error: 'CATALOG_UNAVAILABLE' }, 502);
@@ -289,7 +297,7 @@ export async function onRequest({ request, env, params }) {
     if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_proveedores_listar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: '{}',
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: '{}',
       });
       const payload = await response.text();
       if (response.status === 404) return json({ error: 'SUPPLIERS_READ_MIGRATION_REQUIRED', message: 'Falta instalar la lectura segura de proveedores en staging.' }, 409);
@@ -311,7 +319,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_comprobante_detalle_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_comprobante_id: comprobanteId }),
       });
       const result = await response.text();
@@ -351,7 +359,7 @@ export async function onRequest({ request, env, params }) {
     if (encoded.length > 64_000) return json({ error: 'SALES_PAYLOAD_TOO_LARGE' }, 413);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_venta_idempotencia_consultar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: encoded,
       });
       const result = await response.text();
@@ -384,7 +392,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL(`/rest/v1/rpc/${rpc}`, supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify(args),
       });
       const payload = await response.text();
@@ -403,7 +411,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_caja_movimientos_listar_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_caja_id: cajaId }),
       });
       const payload = await response.text();
@@ -422,7 +430,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_caja_resumen_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_caja_id: cajaId }),
       });
       const payload = await response.text();
@@ -453,7 +461,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL(`/rest/v1/rpc/${rpc}`, supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify(args),
       });
       const payload = await response.text();
@@ -471,7 +479,7 @@ export async function onRequest({ request, env, params }) {
     if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) return json({ error: 'INVALID_CASH_REGISTER_QUERY', message: 'Selecciona una sucursal válida.' }, 400);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compras_cajas_abiertas_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: sucursalId }),
       });
       const result = await response.text();
@@ -489,7 +497,7 @@ export async function onRequest({ request, env, params }) {
     if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) return json({ error: 'INVALID_SUPPLIER_ANALYTICS_QUERY', message: 'Selecciona una sucursal válida.' }, 400);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compras_analisis_proveedores_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: sucursalId }),
       });
       const result = await response.text();
@@ -526,7 +534,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_transferir_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: encoded,
       });
       const result = await response.text();
@@ -556,7 +564,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_ajustar_lote_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_payload: p }),
       });
       const result = await response.text();
@@ -579,7 +587,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_vencimientos_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: sucursalId, p_dias: dias }),
       });
       const result = await response.text();
@@ -597,7 +605,7 @@ export async function onRequest({ request, env, params }) {
     if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) return json({ error: 'INVALID_REPLENISHMENT_QUERY', message: 'Selecciona una sucursal válida.' }, 400);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compras_sugerencias_reposicion_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: sucursalId }),
       });
       const result = await response.text();
@@ -620,7 +628,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compras_consultar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: sucursalId, p_compra_id: compraId }),
       });
       const result = await response.text();
@@ -673,7 +681,7 @@ export async function onRequest({ request, env, params }) {
     if (encoded.length > 64_000) return json({ error: 'PURCHASE_PAYLOAD_TOO_LARGE', message: 'La compra supera el tamaño permitido.' }, 413);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compra_recibir_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
       });
       const result = await response.text();
       if (response.status === 404) return json({ error: 'PURCHASE_MIGRATION_REQUIRED', message: 'La recepción transaccional aún no está instalada en staging; la compra no se registró.' }, 409);
@@ -699,7 +707,7 @@ export async function onRequest({ request, env, params }) {
     if (JSON.stringify({ p_payload: payload }).length > 8000) return json({ error: 'PURCHASE_PAYMENT_TOO_LARGE' }, 413);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compra_registrar_pago_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_payload: payload }),
       });
       const result = await response.text();
@@ -726,7 +734,7 @@ export async function onRequest({ request, env, params }) {
     if (encoded.length > 16000) return json({ error: 'PURCHASE_RETURN_TOO_LARGE' }, 413);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compra_devolucion_prevalidar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
       });
       const result = await response.text();
       if (response.status === 404) return json({ error: 'PURCHASE_RETURN_PREVIEW_MIGRATION_REQUIRED', message: 'La prevalidación de devoluciones aún no está instalada.' }, 409);
@@ -755,7 +763,7 @@ export async function onRequest({ request, env, params }) {
     if (encoded.length > 16000) return json({ error: 'PURCHASE_RETURN_TOO_LARGE' }, 413);
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compra_devolucion_registrar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded,
       });
       const result = await response.text();
       if (response.status === 404) return json({ error: 'PURCHASE_RETURN_MIGRATION_REQUIRED', message: 'La devolución definitiva no está instalada en staging; no se modificó el inventario.' }, 409);
@@ -778,7 +786,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_compra_anular_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_payload: payload }),
       });
       const result = await response.text();
@@ -808,7 +816,7 @@ export async function onRequest({ request, env, params }) {
     const encoded = JSON.stringify({ p_action: action, p_payload: payload });
     if (encoded.length > 64000) return json({ error: 'PURCHASE_ORDER_TOO_LARGE' }, 413);
     try {
-      const response = await fetch(new URL('/rest/v1/rpc/pos_ordenes_compra_auth', supabase), { method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded });
+      const response = await fetch(new URL('/rest/v1/rpc/pos_ordenes_compra_auth', supabase), { method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' }, body: encoded });
       const result = await response.text();
       if (response.status === 404) return json({ error: 'PURCHASE_ORDERS_MIGRATION_REQUIRED', message: 'Las órdenes de compra aún no están instaladas en staging; no se modificó la orden.' }, 409);
       if (response.status === 401 || response.status === 403) return json({ error: 'PURCHASE_ORDERS_FORBIDDEN' }, 403);
@@ -831,7 +839,7 @@ export async function onRequest({ request, env, params }) {
     let response;
     try {
       response = await fetch(new URL('/rest/v1/rpc/pos_terceros_mutar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: encodedBody,
       });
     } catch {
@@ -855,7 +863,7 @@ export async function onRequest({ request, env, params }) {
     }
     const response = await fetch(new URL('/rest/v1/rpc/pos_variante_mutar_auth', supabase), {
       method: 'POST',
-      headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+      headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
       body: JSON.stringify({ p_action: body.action, p_payload: body.payload }),
     }).catch(() => null);
     if (!response) return json({ error: 'VARIANT_UNAVAILABLE' }, 502);
@@ -878,7 +886,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_catalogo_base_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_sucursal_id: branchId }),
       });
       const payload = await response.text();
@@ -907,7 +915,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_registrar_venta_fefo_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: encoded,
       });
       const result = await response.text();
@@ -960,7 +968,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_devolucion_registrar_auth', supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: encoded,
       });
       const result = await response.text();
@@ -982,7 +990,7 @@ export async function onRequest({ request, env, params }) {
     const args = route === 'inventory/waste/lots' ? { p_sucursal_id: sucursalId } : { p_sucursal_id: sucursalId };
     try {
       const response = await fetch(new URL('/rest/v1/rpc/' + rpc, supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify(args),
       });
       const result = await response.text();
@@ -1009,7 +1017,7 @@ export async function onRequest({ request, env, params }) {
     }
     try {
       const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_merma_registrar_auth', supabase), {
-        method: 'POST', headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_payload: { ...p, observacion: p.observacion.trim() } }),
       });
       const result = await response.text();
@@ -1056,7 +1064,7 @@ export async function onRequest({ request, env, params }) {
     try {
       const response = await fetch(new URL('/rest/v1/rpc/' + rpc, supabase), {
         method: 'POST',
-        headers: { apikey: env.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`,
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`,
           'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify(args),
       });
@@ -1081,7 +1089,7 @@ export async function onRequest({ request, env, params }) {
       const response = await fetch(new URL(`/rest/v1/rpc/${rpcName}`, supabase), {
         method: 'POST',
         headers: {
-          apikey: env.SUPABASE_ANON_KEY,
+          apikey: edgeEnv.SUPABASE_ANON_KEY,
           authorization: `Bearer ${token}`,
           'content-type': 'application/json',
           'accept-profile': 'public',
