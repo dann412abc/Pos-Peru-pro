@@ -105,8 +105,16 @@ export async function onRequest({ request, env, params }) {
     try { body = await request.json(); } catch { return json({ error: 'INVALID_JSON' }, 400); }
     if (typeof body.email !== 'string' || !body.email.includes('@')) return json({ error: 'EMAIL_REQUIRED', message: 'Ingresa un correo válido.' }, 400);
     try {
-      // El destino se deriva del mismo hostname que atiende la API; nunca se acepta un redirect externo del navegador.
-      const redirectTo = new URL('/reset-password', request.url).toString();
+      // En Preview, fuerza el hostname estable de la rama actual. Así, un login abierto
+      // desde un deployment hash antiguo no genera correos que regresen a ese deployment.
+      // En producción se conserva el hostname que recibió la solicitud.
+      const requestUrl = new URL(request.url);
+      const isCloudflarePreview = requestUrl.hostname.endsWith('.pos-peru-pro.pages.dev')
+        && requestUrl.hostname !== 'pos-peru-pro.pages.dev';
+      const recoveryOrigin = isCloudflarePreview
+        ? 'https://work-returns-register-1-44-7.pos-peru-pro.pages.dev'
+        : requestUrl.origin;
+      const redirectTo = new URL('/reset-password', recoveryOrigin).toString();
       const recoverUrl = new URL('/auth/v1/recover', supabase);
       recoverUrl.searchParams.set('redirect_to', redirectTo);
       const response = await fetch(recoverUrl, {
