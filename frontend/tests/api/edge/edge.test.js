@@ -15,6 +15,21 @@ describe('Cloudflare Edge API foundation', () => {
     const res = await onRequest(ctx(['auth', 'me'], new Request('https://pos.test/api/edge/auth/me')));
     expect(res.status).toBe(503);
   });
+  it('bloquea toda conexión Supabase desde Preview si no apunta a Controla-Ventas-Staging', async () => {
+    const env = { SUPABASE_URL: 'https://tmbhvgwopbfbfnokwfve.supabase.co', SUPABASE_ANON_KEY: 'public-anon' };
+    let called = false;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => { called = true; return new Response('{}', { status: 200 }); };
+    try {
+      const req = new Request('https://work-returns-register-1-44-7.pos-peru-pro.pages.dev/api/edge/auth/recover', {
+        method: 'POST', body: JSON.stringify({ email: 'qa@example.com' }),
+      });
+      const res = await onRequest(ctx(['auth', 'recover'], req, stagingEnv));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error).toBe('PREVIEW_SUPABASE_PROJECT_MISMATCH');
+      expect(called).toBe(false);
+    } finally { globalThis.fetch = originalFetch; }
+  });
   it('no permite ejecutar RPC fuera de allowlist', async () => {
     const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'public-anon', SUPABASE_RPC_ALLOWLIST: '' };
     const req = new Request('https://pos.test/api/edge/rpc/create_sale', { method: 'POST', headers: { authorization: 'Bearer test' }, body: '{}' });
@@ -83,6 +98,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
   });
   it('recuperación dirige los Preview de Cloudflare al deployment estable y conserva el host en otros dominios', async () => {
     let captured;
+    const stagingEnv = { SUPABASE_URL: 'https://wcmlpsofikffcwijnuut.supabase.co', SUPABASE_ANON_KEY: 'staging-anon' };
     const req = new Request('https://preview.pos-peru-pro.pages.dev/api/edge/auth/recover', {
       method: 'POST', body: JSON.stringify({ email: 'cliente@example.com', redirect_to: 'https://sitio-malicioso.test' }),
     });
@@ -95,7 +111,7 @@ describe('Supabase Auth lifecycle endpoints', () => {
       expect(res.status).toBe(200);
       expect((await res.json()).message).toContain('Si el correo está registrado');
       const recoveryUrl = new URL(captured.url);
-      expect(recoveryUrl.origin + recoveryUrl.pathname).toBe('https://example.supabase.co/auth/v1/recover');
+      expect(recoveryUrl.origin + recoveryUrl.pathname).toBe('https://wcmlpsofikffcwijnuut.supabase.co/auth/v1/recover');
       expect(recoveryUrl.searchParams.get('redirect_to')).toBe('https://work-returns-register-1-44-7.pos-peru-pro.pages.dev/reset-password');
       expect(captured.body).toEqual({ email: 'cliente@example.com' });
       expect(captured.url).not.toContain('sitio-malicioso');
