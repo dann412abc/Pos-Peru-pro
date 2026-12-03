@@ -7,7 +7,7 @@ const { get, post, isAxiosError } = vi.hoisted(() => ({
 }));
 vi.mock('axios', () => ({ default: { get, post, isAxiosError } }));
 
-import { supabaseAuthLogin, supabaseAuthProfile } from './supabaseAuth';
+import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthRecover, supabaseAuthVerifyRecovery, supabaseAuthUpdatePassword } from './supabaseAuth';
 
 describe('Supabase Auth: errores de inicio de sesión y perfil POS', () => {
   beforeEach(() => {
@@ -45,5 +45,36 @@ describe('Supabase Auth: errores de inicio de sesión y perfil POS', () => {
     get.mockRejectedValue({ response: { status: 409, data: { error: 'AUTH_IDENTITY_NOT_LINKED' } } });
     await expect(supabaseAuthProfile('access-token'))
       .rejects.toThrow('La cuenta inició sesión, pero falta vincularla con un usuario POS activo y sus sucursales.');
+  });
+});
+
+describe('Supabase Auth: recuperación de contraseña', () => {
+  beforeEach(() => {
+    post.mockReset();
+    isAxiosError.mockImplementation((error: unknown) =>
+      Boolean(error && typeof error === 'object' && 'response' in error),
+    );
+  });
+
+  it('solicita recuperación por el endpoint seguro sin aceptar un redirect del navegador', async () => {
+    post.mockResolvedValue({ data: { ok: true } });
+    await supabaseAuthRecover(' DANN412@GMAIL.COM ');
+    expect(post).toHaveBeenCalledWith('/api/edge/auth/recover', { email: 'dann412@gmail.com' }, { timeout: 15000 });
+  });
+
+  it('valida el token_hash y recibe una sesión temporal de recuperación', async () => {
+    post.mockResolvedValue({ data: { access_token: 'recovery-access', refresh_token: 'recovery-refresh' } });
+    const session = await supabaseAuthVerifyRecovery('one-time-token-hash');
+    expect(post).toHaveBeenCalledWith('/api/edge/auth/recovery/verify', { token_hash: 'one-time-token-hash' }, { timeout: 15000 });
+    expect(session.access_token).toBe('recovery-access');
+  });
+
+  it('actualiza la contraseña usando el Bearer temporal y no almacena la sesión', async () => {
+    post.mockResolvedValue({ data: { ok: true } });
+    await supabaseAuthUpdatePassword('recovery-access', 'nueva-clave-segura');
+    expect(post).toHaveBeenCalledWith('/api/edge/auth/recovery/update-password', { password: 'nueva-clave-segura' }, {
+      headers: { Authorization: 'Bearer recovery-access' },
+      timeout: 15000,
+    });
   });
 });
