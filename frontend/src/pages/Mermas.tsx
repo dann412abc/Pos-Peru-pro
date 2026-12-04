@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ClipboardList, RefreshCw, Trash2, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, ES_MODO_DEMO } from '../api/client';
+import { crearClaveIdempotente } from '../utils/idempotencyKey';
 import { useAuth } from '../context/AuthContext';
 import { listarLotesMermaSupabase, listarMermasSupabase, registrarMermaSupabase } from '../api/supabaseInventory';
 
@@ -13,7 +14,7 @@ const motivos:Record<string,string>={VENCIDO:'Producto vencido',DANADO:'Producto
 export default function Mermas(){
  const {usuario}=useAuth();const [lotes,setLotes]=useState<Lote[]>([]);const [historial,setHistorial]=useState<Merma[]>([]);
  const [loteId,setLoteId]=useState('');const [cantidad,setCantidad]=useState('1');const [motivoTipo,setMotivoTipo]=useState('VENCIDO');const [observacion,setObservacion]=useState('');
- const [cargando,setCargando]=useState(false);const [guardando,setGuardando]=useState(false);const [error,setError]=useState('');const [mermaKey,setMermaKey]=useState(()=>crypto.randomUUID());
+ const [cargando,setCargando]=useState(false);const [guardando,setGuardando]=useState(false);const [error,setError]=useState('');const [mermaKey,setMermaKey]=useState(()=>crearClaveIdempotente('merma'));
  const cargar=useCallback(async()=>{if(ES_MODO_DEMO||!usuario?.sucursalId)return;setCargando(true);setError('');try{
   if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
    const [a,b]=await Promise.all([listarLotesMermaSupabase(Number(usuario.sucursalId)),listarMermasSupabase(Number(usuario.sucursalId))]);
@@ -44,7 +45,7 @@ export default function Mermas(){
    } else {
     await api.post('/inventario/mermas',{loteId:lote.id,cantidad:n,motivoTipo,observacion:observacion.trim(),idempotencyKey});
    }
-   toast.success('Merma registrada y stock actualizado');setCantidad('1');setObservacion('');setMermaKey(crypto.randomUUID());await cargar();
+   toast.success('Merma registrada y stock actualizado');setCantidad('1');setObservacion('');setMermaKey(crearClaveIdempotente('merma'));await cargar();
   }catch(e:any){toast.error(e?.response?.data?.message||'No se pudo registrar la merma');}finally{setGuardando(false);}
  }
  function exportar(){const cols=['Fecha','Sucursal','Producto','Presentación','Lote','Motivo','Observación','Cantidad','Costo unitario','Costo total','Usuario'];const rows=historial.map(x=>[new Date(x.createdAt).toLocaleString('es-PE'),x.sucursalNombre,x.productoNombre,x.varianteNombre||'',x.codigoLote,motivos[x.motivoTipo]||x.motivoTipo,x.observacion,x.cantidad,x.costoUnitario,x.costoTotal,x.usuarioNombre]);const csv=[cols,...rows].map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(';')).join('\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='historial-mermas.csv';a.click();URL.revokeObjectURL(url);}

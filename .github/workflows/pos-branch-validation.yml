@@ -9,7 +9,7 @@ on:
       - "supabase/migrations-preview/**"
       - "supabase/tests/**"
       - "docs/**"
-      - "backend/package.json"
+      - "backend/**"
       - ".github/workflows/pos-branch-validation.yml"
   workflow_dispatch:
 
@@ -26,15 +26,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout working branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: work/returns-register-1.44.79
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
       - name: Install frontend dependencies from lockfile
         working-directory: frontend
         run: npm ci
@@ -47,12 +49,27 @@ jobs:
       - name: Validate returns, refunds and cash integration
         working-directory: frontend
         run: npm run test:returns-contract
+      - name: Validate return replay branch authorization
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050003_returns_replay_branch_scope.test.mjs
       - name: Validate purchase receipt contracts
         working-directory: frontend
         run: npm run test:purchases-contract
       - name: Validate purchase to sale FEFO flow
         working-directory: frontend
         run: npm run test:purchase-sales-flow
+      - name: Validate sale idempotency branch authorization
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050001_sales_idempotency_branch_scope.test.mjs
+      - name: Validate authenticated inventory transfer history
+        working-directory: frontend
+        run: node --test tests/api/edge/inventory-transfer-history-contract.test.mjs ../supabase/migrations-preview/202611090013_inventory_transfer_history_auth.test.mjs
+      - name: Validate authenticated inventory adjustments, waste and counts
+        working-directory: frontend
+        run: cd .. && node --test frontend/tests/api/edge/inventory-adjustment.test.mjs frontend/tests/api/edge/inventory-transfers.test.mjs supabase/migrations-preview/202611090007_inventory_adjustments_lots_auth.test.mjs supabase/migrations-preview/202611090009_inventory_waste_auth.test.mjs supabase/migrations-preview/202611090010_inventory_count_auth.test.mjs supabase/migrations-preview/202611090011_inventory_count_stock_lock.test.mjs
+      - name: Validate ADMIN-only inventory transfers
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050002_inventory_transfer_admin_only.test.mjs ../supabase/migrations-preview/202611090008_inventory_transfers_auth.test.mjs
       - name: Validate purchase staging harness safety
         working-directory: frontend
         run: node --test ../supabase/tests/purchase-staging-harness.test.mjs ../supabase/tests/purchase-receipt-staging.integration.test.mjs
@@ -95,3 +112,12 @@ jobs:
       - name: Type-check and build frontend
         working-directory: frontend
         run: npm run build
+      - name: Install backend dependencies from lockfile
+        working-directory: backend
+        run: npm ci
+      - name: Type-check and build backend
+        working-directory: backend
+        run: npm run build
+      - name: Run backend unit tests
+        working-directory: backend
+        run: npm test -- --runInBand

@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { APP_VERSION } from '../../version';
 
 interface MenuItem {
   ruta: string;
@@ -100,7 +101,7 @@ export default function Sidebar({ abierto, alCerrar }: { abierto: boolean; alCer
         </nav>
 
         <div className="px-4 py-3 text-[11px] text-primario-200 border-t border-primario-600">
-          Tu punto de venta, siempre contigo · v1.35.0
+          Tu punto de venta, siempre contigo · v{APP_VERSION}
         </div>
       </aside>
     </>

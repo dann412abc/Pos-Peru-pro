@@ -28,7 +28,12 @@ test('cliente y pantalla usan Supabase y conservan la clave para reintentos', ()
   assert.match(client, /registrarMermaSupabase/);
   assert.match(client, /listarLotesMermaSupabase/);
   assert.match(page, /registrarMermaSupabase/);
-  assert.match(page, /setMermaKey\(crypto\.randomUUID\(\)\)/);
+  assert.match(page, /setMermaKey\(crearClaveIdempotente\('merma'\)\)/);
+  const registered = page.indexOf("toast.success('Merma registrada");
+  const failed = page.indexOf("}catch(e:any){toast.error", registered);
+  assert.ok(registered >= 0 && failed > registered, 'expected confirmed success and error branches');
+  assert.match(page.slice(registered, failed), /setMermaKey\(crearClaveIdempotente\('merma'\)\)/);
+  assert.doesNotMatch(page.slice(failed), /setMermaKey/, 'the idempotency key must survive errors for retry');
 });
 
 test('merma variant references use INTEGER and SQL grants are separated by real newlines',()=>{

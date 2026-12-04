@@ -35,6 +35,11 @@ test('transfer RPC moves FEFO lot balances and keeps variant identity', () => {
   assert.match(sql, /INVENTORY_TRANSFER_LOT_BALANCE_MISMATCH/);
 });
 
+test('reverse transfers lock source and destination stock in ascending branch order', () => {
+  assert.match(sql, /IF v_origen < v_destino THEN[\s\S]*?FROM public\.producto_stock[\s\S]*?sucursal_id=v_origen AND producto_id=v_producto FOR UPDATE[\s\S]*?FROM public\.producto_stock[\s\S]*?sucursal_id=v_destino AND producto_id=v_producto FOR UPDATE[\s\S]*?ELSE[\s\S]*?FROM public\.producto_stock[\s\S]*?sucursal_id=v_destino AND producto_id=v_producto FOR UPDATE[\s\S]*?FROM public\.producto_stock[\s\S]*?sucursal_id=v_origen AND producto_id=v_producto FOR UPDATE/);
+  assert.match(sql, /IF v_origen < v_destino THEN[\s\S]*?FROM public\.producto_variante_stock[\s\S]*?sucursal_id=v_origen AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE[\s\S]*?FROM public\.producto_variante_stock[\s\S]*?sucursal_id=v_destino AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE[\s\S]*?ELSE[\s\S]*?FROM public\.producto_variante_stock[\s\S]*?sucursal_id=v_destino AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE[\s\S]*?FROM public\.producto_variante_stock[\s\S]*?sucursal_id=v_origen AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE/);
+});
+
 test('transfer RPC writes paired movements atomically and grants only authenticated execution', () => {
   assert.equal((sql.match(/INSERT INTO public\.movimiento_inventario/g) || []).length, 2);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.pos_inventario_transferir_auth\(jsonb\) FROM PUBLIC,anon/);

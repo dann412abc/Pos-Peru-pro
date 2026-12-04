@@ -5,7 +5,15 @@ import { resolve } from 'node:path';
 const source = readFileSync(resolve(process.cwd(), 'src/pages/VentaRapida.tsx'), 'utf8');
 const envExample = readFileSync(resolve(process.cwd(), '.env.example'), 'utf8');
 
-describe('barrera de cobro Supabase', () => {
+describe('tickets guardados y barrera de cobro Supabase', () => {
+  it('guarda el borrador antes de cambiar el identificador activo y bloquea el cambio con cobro pendiente', () => {
+    const inicioCambio = source.indexOf('function cambiarTicket(');
+    const finCambio = source.indexOf('const totales =', inicioCambio);
+    const cambio = source.slice(inicioCambio, finCambio);
+    expect(cambio.indexOf('guardarTableroTicketsVenta(ticketScope')).toBeLessThan(cambio.indexOf('setTicketActivoId(nuevoId)'));
+    expect(cambio).toMatch(/procesando \|\| cobroEnCurso\.current \|\| verificandoRecuperacion \|\| recuperacionPendiente/);
+    expect(source).toMatch(/Ticket #\{ticket\.numero\} · \{cantidadUnidadesTicket\(ticket\)\} unid\./);
+  });
   it('mantiene apagado el feature flag por defecto', () => {
     expect(envExample).toMatch(/VITE_SUPABASE_SALES_ENABLED=false/);
     expect(source).toMatch(/VITE_SUPABASE_SALES_ENABLED !== 'true'/);
@@ -19,7 +27,10 @@ describe('barrera de cobro Supabase', () => {
   });
 
   it('solo vacía carrito tras finalizar el flujo sin excepción', () => {
-    expect(source.indexOf('setLineas([])')).toBeGreaterThan(source.indexOf('await crearVentaSupabase'));
+    const inicioCobro = source.indexOf('async function cobrar()');
+    const cobro = source.slice(inicioCobro, source.indexOf('return (', inicioCobro));
+    expect(cobro.indexOf('setLineas([])')).toBeGreaterThan(cobro.indexOf('setVentaTicket(venta)'));
+    expect(cobro).toMatch(/setLineas\(\[\]\)/);
     expect(source).toMatch(/limpiarClaveVentaSupabase\(storageScope\)/);
   });
 });

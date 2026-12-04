@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, Pencil, Trash2, Package, ArrowLeftRight, Send, History, Layers, Barcode } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { db } from '../db';
@@ -8,7 +8,7 @@ import Modal from '../components/ui/Modal';
 import type { Producto, TipoIgv } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchCurrentSupabaseCatalog, mapSupabaseProductRows, mutateSupabaseCatalog, mutateSupabaseVariant } from '../api/supabaseCatalog';
-import { registrarAjusteInventarioSupabase, transferirInventarioSupabase } from '../api/supabaseInventory';
+import { listarTransferenciasInventarioSupabase, registrarAjusteInventarioSupabase, transferirInventarioSupabase } from '../api/supabaseInventory';
 
 type Variante = {
   id?: number; productoId?: number; codigo: string; codigoBarras?: string | null;
@@ -49,6 +49,9 @@ export default function Productos() {
   const [cantidadTransferencia, setCantidadTransferencia] = useState('');
   const [motivoTransferencia, setMotivoTransferencia] = useState('');
   const [claveTransferencia, setClaveTransferencia] = useState('');
+  const [contextoClaveTransferencia, setContextoClaveTransferencia] = useState('');
+  const [guardandoTransferencia, setGuardandoTransferencia] = useState(false);
+  const transferenciaEnCurso = useRef(false);
   const [transferencias, setTransferencias] = useState<any[]>([]);
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
   const [productoVariantes, setProductoVariantes] = useState<Producto | null>(null);
@@ -67,6 +70,7 @@ export default function Productos() {
   const [cantidadVarianteTransferencia, setCantidadVarianteTransferencia] = useState('');
   const [motivoVarianteTransferencia, setMotivoVarianteTransferencia] = useState('');
   const [claveVarianteTransferencia, setClaveVarianteTransferencia] = useState('');
+  const [contextoClaveVarianteTransferencia, setContextoClaveVarianteTransferencia] = useState('');
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
   const { usuario, tieneRol } = useAuth();
   const esAdmin = tieneRol('ADMIN');
@@ -94,16 +98,16 @@ export default function Productos() {
   }
 
   async function recargarTransferencias() {
-    // El historial Supabase se habilitará cuando exista su RPC de lectura autenticada.
-    // Evita consultar el endpoint REST heredado con sesiones Supabase.
-    if (ES_MODO_DEMO || import.meta.env.VITE_AUTH_PROVIDER === 'supabase' || (usuario?.sucursales?.length || 0) < 2) {
+    if (ES_MODO_DEMO || (usuario?.sucursales?.length || 0) < 2) {
       setTransferencias([]);
       return;
     }
     setCargandoHistorial(true);
     try {
-      const respuesta = await api.get('/inventario/transferencias');
-      setTransferencias(Array.isArray(respuesta.data) ? respuesta.data : []);
+      const historial = import.meta.env.VITE_AUTH_PROVIDER === 'supabase'
+        ? await listarTransferenciasInventarioSupabase()
+        : (await api.get('/inventario/transferencias')).data;
+      setTransferencias(Array.isArray(historial) ? historial : []);
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'No se pudo cargar el historial de transferencias');
     } finally {
@@ -260,22 +264,26 @@ export default function Productos() {
   }
 
   function nuevaClaveTransferencia() {
-    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `transfer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
 
   function abrirTransferencia(p: Producto) {
     const destinos = (usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId);
+    const contexto = `${usuario?.id || ''}:${usuario?.sucursalId || ''}:${p.id || ''}`;
+    if (contexto !== contextoClaveTransferencia || !claveTransferencia) {
+      setClaveTransferencia(nuevaClaveTransferencia());
+      setContextoClaveTransferencia(contexto);
+      setSucursalDestino(destinos[0]?.id || '');
+      setCantidadTransferencia('');
+      setMotivoTransferencia('');
+    }
     setProductoTransferencia(p);
-    setSucursalDestino(destinos[0]?.id || '');
-    setCantidadTransferencia('');
-    setMotivoTransferencia('');
-    setClaveTransferencia(nuevaClaveTransferencia());
   }
 
   async function guardarTransferencia() {
-    if (!productoTransferencia?.id || !usuario?.sucursalId) return;
+    if (transferenciaEnCurso.current || !productoTransferencia?.id || !usuario?.sucursalId) return;
     if (!navigator.onLine) {
       toast.error('Conéctese a Internet para transferir inventario entre sucursales');
       return;
@@ -297,6 +305,9 @@ export default function Productos() {
       toast.error('Explique el motivo con al menos 5 caracteres');
       return;
     }
+    transferenciaEnCurso.current = true;
+    setGuardandoTransferencia(true);
+    let transferenciaRegistrada = false;
     try {
       if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
         await transferirInventarioSupabase({
@@ -315,27 +326,51 @@ export default function Productos() {
           idempotencyKey: claveTransferencia,
         });
       }
+      transferenciaRegistrada = true;
       toast.success('Transferencia registrada. Se descontó el origen y se abonó el destino.');
+      setClaveTransferencia(nuevaClaveTransferencia());
+      setContextoClaveTransferencia('');
       setProductoTransferencia(null);
-      await recargar();
+      try { await recargar(); }
+      catch { toast.error('La transferencia quedó registrada, pero no se pudo actualizar el catálogo. Pulse Actualizar.'); }
       await recargarTransferencias();
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.message || 'No se pudo transferir el inventario');
+      toast.error(transferenciaRegistrada
+        ? 'La transferencia quedó registrada, pero no se pudo actualizar el catálogo. Pulse Actualizar.'
+        : error?.response?.data?.message || error?.message || 'No se pudo transferir el inventario');
+    } finally {
+      transferenciaEnCurso.current = false;
+      setGuardandoTransferencia(false);
     }
   }
 
-
   function abrirTransferenciaVariante(v: Variante) {
-    const destinos=(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId);
-    setVarianteTransferencia(v); setDestinoVariante(destinos[0]?.id || '');
-    setCantidadVarianteTransferencia(''); setMotivoVarianteTransferencia(''); setClaveVarianteTransferencia(nuevaClaveTransferencia());
+    const destinos = (usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId);
+    const contexto = `${usuario?.id || ''}:${usuario?.sucursalId || ''}:${v.productoId || ''}:${v.id || ''}`;
+    if (contexto !== contextoClaveVarianteTransferencia || !claveVarianteTransferencia) {
+      setClaveVarianteTransferencia(nuevaClaveTransferencia());
+      setContextoClaveVarianteTransferencia(contexto);
+      setDestinoVariante(destinos[0]?.id || '');
+      setCantidadVarianteTransferencia('');
+      setMotivoVarianteTransferencia('');
+    }
+    setVarianteTransferencia(v);
   }
 
   async function guardarTransferenciaVariante() {
-    if(!varianteTransferencia?.id || !usuario?.sucursalId) return;
-    const cantidad=Number(cantidadVarianteTransferencia);
-    if(!destinoVariante || !Number.isFinite(cantidad) || cantidad<=0 || Math.round(cantidad*1000)!==cantidad*1000 || cantidad>Number(varianteTransferencia.stock||0)) { toast.error('Revise destino y cantidad disponible de la presentación'); return; }
-    if(motivoVarianteTransferencia.trim().length<5){toast.error('Indique un motivo de al menos 5 caracteres');return;}
+    if (transferenciaEnCurso.current || !varianteTransferencia?.id || !usuario?.sucursalId) return;
+    const cantidad = Number(cantidadVarianteTransferencia);
+    if (!destinoVariante || !Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000 || cantidad > Number(varianteTransferencia.stock || 0)) {
+      toast.error('Revise destino y cantidad disponible de la presentación');
+      return;
+    }
+    if (motivoVarianteTransferencia.trim().length < 5) {
+      toast.error('Indique un motivo de al menos 5 caracteres');
+      return;
+    }
+    transferenciaEnCurso.current = true;
+    setGuardandoTransferencia(true);
+    let transferenciaRegistrada = false;
     try {
       if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
         if (!varianteTransferencia.productoId) throw new Error('No se pudo identificar el producto de la presentación.');
@@ -347,11 +382,27 @@ export default function Productos() {
           idempotencyKey: claveVarianteTransferencia,
         });
       } else {
-        await api.post('/inventario/transferencias/variantes',{sucursalOrigenId:Number(usuario.sucursalId),sucursalDestinoId:Number(destinoVariante),varianteId:varianteTransferencia.id,cantidad,motivo:motivoVarianteTransferencia.trim(),idempotencyKey:claveVarianteTransferencia});
+        await api.post('/inventario/transferencias/variantes', {
+          sucursalOrigenId: Number(usuario.sucursalId), sucursalDestinoId: Number(destinoVariante),
+          varianteId: varianteTransferencia.id, cantidad, motivo: motivoVarianteTransferencia.trim(),
+          idempotencyKey: claveVarianteTransferencia,
+        });
       }
-      toast.success('Presentación transferida. Se conservaron sus lotes y costo.'); setVarianteTransferencia(null);
-      if(productoVariantes) await abrirVariantes(productoVariantes); await recargarTransferencias();
-    } catch(error:any){toast.error(error?.response?.data?.message||error?.message||'No se pudo transferir la presentación');}
+      transferenciaRegistrada = true;
+      toast.success('Presentación transferida. Se conservaron sus lotes y costo.');
+      setClaveVarianteTransferencia(nuevaClaveTransferencia());
+      setContextoClaveVarianteTransferencia('');
+      setVarianteTransferencia(null);
+      if (productoVariantes) await abrirVariantes(productoVariantes);
+      await recargarTransferencias();
+    } catch (error: any) {
+      toast.error(transferenciaRegistrada
+        ? 'La transferencia quedó registrada, pero no se pudo actualizar la vista. Pulse Actualizar.'
+        : error?.response?.data?.message || error?.message || 'No se pudo transferir la presentación');
+    } finally {
+      transferenciaEnCurso.current = false;
+      setGuardandoTransferencia(false);
+    }
   }
 
   async function abrirVariantes(producto: Producto) {
@@ -661,7 +712,7 @@ export default function Productos() {
         </div>}
       </Modal>
 
-      <Modal abierto={!!productoTransferencia} alCerrar={() => setProductoTransferencia(null)} titulo={`Transferir inventario${productoTransferencia ? ` · ${productoTransferencia.nombre}` : ''}`}>
+      <Modal abierto={!!productoTransferencia} alCerrar={() => { if (!transferenciaEnCurso.current) setProductoTransferencia(null); }} titulo={`Transferir inventario${productoTransferencia ? ` · ${productoTransferencia.nombre}` : ''}`}>
         {productoTransferencia && <div className="space-y-4">
           <div className="rounded-lg bg-gray-50 p-3 text-sm">
             <div className="text-gray-500">Origen: {usuario?.sucursalNombre}</div>
@@ -669,21 +720,21 @@ export default function Productos() {
           </div>
           <div>
             <label className="label">Sucursal destino</label>
-            <select className="input" value={sucursalDestino} onChange={(e) => { setSucursalDestino(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }}>
+            <select className="input" disabled={guardandoTransferencia} value={sucursalDestino} onChange={(e) => setSucursalDestino(e.target.value)}>
               {(usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
             </select>
           </div>
           <div>
             <label className="label">Cantidad a transferir</label>
-            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} className="input" value={cantidadTransferencia} onChange={(e) => { setCantidadTransferencia(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }} placeholder="Ej. 12" />
+            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} disabled={guardandoTransferencia} className="input" value={cantidadTransferencia} onChange={(e) => setCantidadTransferencia(e.target.value)} placeholder="Ej. 12" />
           </div>
           <div>
             <label className="label">Motivo *</label>
-            <textarea className="input min-h-20" value={motivoTransferencia} onChange={(e) => { setMotivoTransferencia(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }} placeholder="Ej. Reposición de mercadería para el otro local" />
+            <textarea className="input min-h-20" disabled={guardandoTransferencia} value={motivoTransferencia} onChange={(e) => setMotivoTransferencia(e.target.value)} placeholder="Ej. Reposición de mercadería para el otro local" />
           </div>
           <div className="flex justify-end gap-2">
-            <button onClick={() => setProductoTransferencia(null)} className="btn-secundario">Cancelar</button>
-            <button onClick={guardarTransferencia} className="btn-primario">Confirmar transferencia</button>
+            <button onClick={() => setProductoTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button>
+            <button onClick={guardarTransferencia} disabled={guardandoTransferencia} className="btn-primario disabled:opacity-50">{guardandoTransferencia ? 'Registrando…' : 'Confirmar transferencia'}</button>
           </div>
         </div>}
       </Modal>
@@ -719,13 +770,13 @@ export default function Productos() {
         </div>
       </Modal>
 
-      <Modal abierto={!!varianteTransferencia} alCerrar={() => setVarianteTransferencia(null)} titulo={`Transferir presentación${varianteTransferencia ? ` · ${varianteTransferencia.nombre}` : ''}`}>
+      <Modal abierto={!!varianteTransferencia} alCerrar={() => { if (!transferenciaEnCurso.current) setVarianteTransferencia(null); }} titulo={`Transferir presentación${varianteTransferencia ? ` · ${varianteTransferencia.nombre}` : ''}`}>
         {varianteTransferencia && <div className="space-y-4">
           <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="text-gray-500">Origen: {usuario?.sucursalNombre}</div><div className="text-xl font-bold text-primario-700">Disponible: {Number(varianteTransferencia.stock||0)}</div></div>
-          <div><label className="label">Sucursal destino</label><select className="input" value={destinoVariante} onChange={(e)=>{setDestinoVariante(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
-          <div><label className="label">Cantidad</label><input className="input" type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>{setCantidadVarianteTransferencia(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}} /></div>
-          <div><label className="label">Motivo *</label><textarea className="input min-h-20" value={motivoVarianteTransferencia} onChange={(e)=>{setMotivoVarianteTransferencia(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}} placeholder="Reposición de presentación para otro local" /></div>
-          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} className="btn-secundario">Cancelar</button><button onClick={guardarTransferenciaVariante} className="btn-primario">Confirmar transferencia</button></div>
+          <div><label className="label">Sucursal destino</label><select className="input" disabled={guardandoTransferencia} value={destinoVariante} onChange={(e)=>setDestinoVariante(e.target.value)}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
+          <div><label className="label">Cantidad</label><input className="input" disabled={guardandoTransferencia} type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>setCantidadVarianteTransferencia(e.target.value)} /></div>
+          <div><label className="label">Motivo *</label><textarea className="input min-h-20" disabled={guardandoTransferencia} value={motivoVarianteTransferencia} onChange={(e)=>setMotivoVarianteTransferencia(e.target.value)} placeholder="Reposición de presentación para otro local" /></div>
+          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button><button onClick={guardarTransferenciaVariante} disabled={guardandoTransferencia} className="btn-primario disabled:opacity-50">{guardandoTransferencia?'Registrando…':'Confirmar transferencia'}</button></div>
         </div>}
       </Modal>
 

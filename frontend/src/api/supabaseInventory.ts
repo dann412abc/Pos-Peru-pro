@@ -77,6 +77,43 @@ export async function transferirInventarioSupabase(payload: InventoryTransferPay
 }
 
 
+export interface InventoryTransferHistoryLine {
+  productoId: number;
+  varianteId: number | null;
+  codigo: string;
+  nombre: string;
+  varianteNombre: string | null;
+  cantidad: number;
+}
+
+export interface InventoryTransferHistoryEntry {
+  id: number;
+  sucursalOrigenId: number;
+  sucursalOrigen: string;
+  sucursalDestinoId: number;
+  sucursalDestino: string;
+  usuarioId: number;
+  responsable: string;
+  motivo: string;
+  fecha: string;
+  lineas: InventoryTransferHistoryLine[];
+}
+
+/** Consulta transferencias recientes solo entre sucursales visibles para la sesión autenticada. */
+export async function listarTransferenciasInventarioSupabase(): Promise<InventoryTransferHistoryEntry[]> {
+  const token = getAccessToken();
+  if (!token || token.startsWith('demo-')) throw new Error('Inicia sesión con Supabase para consultar transferencias.');
+  const response = await axios.get('/api/edge/inventory/transfers', {
+    headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
+  });
+  if (!Array.isArray(response.data) || response.data.some((item) =>
+    !item || typeof item !== 'object' || !Number.isSafeInteger(Number(item.id)) ||
+    !Number.isSafeInteger(Number(item.sucursalOrigenId)) ||
+    !Number.isSafeInteger(Number(item.sucursalDestinoId)) || !Array.isArray(item.lineas))) {
+    throw new Error('Supabase devolvió un historial de transferencias inválido.');
+  }
+  return response.data as InventoryTransferHistoryEntry[];
+}
 export interface InventoryWastePayload {
   sucursalId: number;
   productoId: number;

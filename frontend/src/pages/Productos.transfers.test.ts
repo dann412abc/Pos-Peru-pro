@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const source = readFileSync(resolve(process.cwd(), 'src/pages/Productos.tsx'), 'utf8');
+
+function bloqueEntre(inicio: string, fin: string): string {
+  const desde = source.indexOf(inicio);
+  const hasta = source.indexOf(fin, desde + inicio.length);
+  expect(desde, `No se encontró ${inicio}`).toBeGreaterThanOrEqual(0);
+  expect(hasta, `No se encontró el final de ${inicio}`).toBeGreaterThan(desde);
+  return source.slice(desde, hasta);
+}
+
+describe('transferencias de inventario: reintentos seguros', () => {
+  it.each([
+    ['producto', 'async function guardarTransferencia()', 'function abrirTransferenciaVariante('],
+    ['presentación', 'async function guardarTransferenciaVariante()', 'async function abrirVariantes('],
+  ])('%s impide envíos concurrentes y libera el bloqueo en finally', (_tipo, inicio, fin) => {
+    const handler = bloqueEntre(inicio, fin);
+    expect(handler).toMatch(/if \(transferenciaEnCurso\.current \|\|/);
+    expect(handler.indexOf('transferenciaEnCurso.current = true')).toBeLessThan(handler.indexOf('transferirInventarioSupabase('));
+    expect(handler.indexOf('transferenciaEnCurso.current = true')).toBeLessThan(handler.indexOf('api.post('));
+    expect(handler).toMatch(/finally \{\s*transferenciaEnCurso\.current = false;/);
+  });
+
+  it('conserva las claves idempotentes al editar campos del formulario', () => {
+    expect(source).not.toMatch(/onChange=\{[^}]*setClave(?:Variante)?Transferencia/);
+    expect(source).toMatch(/contexto !== contextoClaveTransferencia \|\| !claveTransferencia/);
+    expect(source).toMatch(/contexto !== contextoClaveVarianteTransferencia \|\| !claveVarianteTransferencia/);
+  });
+
+  it('distingue una transferencia registrada de un fallo al actualizar la vista', () => {
+    expect(source).toMatch(/transferenciaRegistrada\s*=\s*true/);
+    expect(source).toMatch(/transferenciaRegistrada\s*\?\s*'La transferencia quedó registrada/);
+  });
+
+  it('mantiene el formulario en el mismo contexto al reabrir un intento', () => {
+    const abrirProducto = bloqueEntre('function abrirTransferencia(p: Producto)', 'async function guardarTransferencia()');
+    const abrirVariante = bloqueEntre('function abrirTransferenciaVariante(v: Variante)', 'async function guardarTransferenciaVariante()');
+    expect(abrirProducto).toMatch(/if \(contexto !== contextoClaveTransferencia \|\| !claveTransferencia\) \{[\s\S]*setCantidadTransferencia\(''\);[\s\S]*\}\s*setProductoTransferencia\(p\);/);
+    expect(abrirVariante).toMatch(/if \(contexto !== contextoClaveVarianteTransferencia \|\| !claveVarianteTransferencia\) \{[\s\S]*setCantidadVarianteTransferencia\(''\);[\s\S]*\}\s*setVarianteTransferencia\(v\);/);
+  });
+});

@@ -539,6 +539,22 @@ export async function onRequest({ request, env, params }) {
     } catch { return json({ error: 'SUPPLIER_ANALYTICS_UNAVAILABLE', message: 'No se pudo consultar el análisis de proveedores en Supabase.' }, 502); }
   }
 
+  // Historial de transferencias: los permisos de ambas sucursales se validan en el RPC autenticado.
+  if (request.method === 'GET' && route === 'inventory/transfers') {
+    const token = getBearer(request);
+    if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
+    try {
+      const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_transferencias_listar_auth', supabase), {
+        method: 'POST',
+        headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
+        body: JSON.stringify({}),
+      });
+      const payload = await response.text();
+      if (response.status === 404) return json({ error: 'INVENTORY_TRANSFER_HISTORY_MIGRATION_REQUIRED', message: 'Falta instalar la consulta segura del historial de transferencias en Staging.' }, 409);
+      if (response.status === 401 || response.status === 403) return json({ error: 'INVENTORY_TRANSFER_HISTORY_FORBIDDEN' }, 403);
+      return new Response(payload, { status: response.status, headers: { ...JSON_HEADERS, 'content-type': response.headers.get('content-type') || JSON_HEADERS['content-type'] } });
+    } catch { return json({ error: 'INVENTORY_TRANSFER_HISTORY_UNAVAILABLE', message: 'No se pudo consultar el historial de transferencias.' }, 502); }
+  }
   // Ajustes de inventario con lotes e idempotencia; la autorización final vive en PostgreSQL.
   // Transferencias atómicas entre sucursales: el SQL valida permisos, stock y lotes FEFO.
   if (request.method === 'POST' && route === 'inventory/transfers') {
@@ -571,7 +587,12 @@ export async function onRequest({ request, env, params }) {
       });
       const result = await response.text();
       if (response.status === 404) return json({ error: 'INVENTORY_TRANSFER_MIGRATION_REQUIRED', message: 'La transferencia segura no está instalada en staging; no se modificó el inventario.' }, 409);
-      if (response.status === 401 || response.status === 403) return json({ error: 'INVENTORY_TRANSFER_FORBIDDEN', message: 'No tienes permiso para transferir entre estas sucursales.' }, 403);
+      if (response.status === 401 || response.status === 403) {
+        if (result.includes('INVENTORY_TRANSFER_ADMIN_REQUIRED')) {
+          return json({ error: 'INVENTORY_TRANSFER_ADMIN_REQUIRED', message: 'Solo un administrador puede transferir inventario entre sucursales.' }, 403);
+        }
+        return json({ error: 'INVENTORY_TRANSFER_FORBIDDEN', message: 'No tienes permiso para transferir entre estas sucursales.' }, 403);
+      }
       return stockMovementRpcResponse(response, result);
     } catch { return json({ error: 'INVENTORY_TRANSFER_UNAVAILABLE', message: 'No se pudo confirmar la transferencia. Conserva la misma clave para reintentar.' }, 502); }
   }

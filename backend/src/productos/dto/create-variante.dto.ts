@@ -16,7 +16,7 @@ export class CreateVarianteDto {
 
   @ApiPropertyOptional({ example: '7750123456789' })
   @IsOptional() @IsString() @MaxLength(80)
-  codigoBarras?: string;
+  codigoBarras?: string | null;
 
   @ApiPropertyOptional({ example: 5.0 })
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01)

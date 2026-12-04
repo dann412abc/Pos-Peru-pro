@@ -170,22 +170,40 @@ BEGIN
       IF EXISTS (SELECT 1 FROM public.producto WHERE id=v_producto AND empresa_id=v_empresa_id AND coalesce(tiene_variantes,false)=true) THEN
         RAISE EXCEPTION 'INVENTORY_TRANSFER_VARIANT_REQUIRED';
       END IF;
-      SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_stock
-      WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto FOR UPDATE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_STOCK_MISSING'; END IF;
-      SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_stock
-      WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto FOR UPDATE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_STOCK_MISSING'; END IF;
+      IF v_origen < v_destino THEN
+        SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_STOCK_MISSING'; END IF;
+        SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_STOCK_MISSING'; END IF;
+      ELSE
+        SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_STOCK_MISSING'; END IF;
+        SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_STOCK_MISSING'; END IF;
+      END IF;
     ELSE
       IF NOT EXISTS (SELECT 1 FROM public.producto_variante pv WHERE pv.id=v_variante AND pv.producto_id=v_producto AND pv.empresa_id=v_empresa_id AND pv.activo=true) THEN
         RAISE EXCEPTION 'INVENTORY_TRANSFER_VARIANT_INVALID';
       END IF;
-      SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_variante_stock
-      WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_VARIANT_STOCK_MISSING'; END IF;
-      SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_variante_stock
-      WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_VARIANT_STOCK_MISSING'; END IF;
+      IF v_origen < v_destino THEN
+        SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_variante_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_VARIANT_STOCK_MISSING'; END IF;
+        SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_variante_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_VARIANT_STOCK_MISSING'; END IF;
+      ELSE
+        SELECT stock,costo_promedio INTO v_stock_destino,v_costo_destino FROM public.producto_variante_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_destino AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_DESTINATION_VARIANT_STOCK_MISSING'; END IF;
+        SELECT stock,costo_promedio INTO v_stock_origen,v_costo_origen FROM public.producto_variante_stock
+        WHERE empresa_id=v_empresa_id AND sucursal_id=v_origen AND producto_id=v_producto AND variante_id=v_variante FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_SOURCE_VARIANT_STOCK_MISSING'; END IF;
+      END IF;
     END IF;
 
     IF v_stock_origen < v_cantidad THEN RAISE EXCEPTION 'INVENTORY_TRANSFER_INSUFFICIENT_STOCK'; END IF;
