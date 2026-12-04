@@ -11,6 +11,11 @@ test('returns staging harness requires explicit confirmation and an external fix
   assert.match(runner, /POS_RETURNS_FIXTURE/);
 });
 
+test('returns harness refuses database targets other than Controla-Ventas-Staging', () => {
+  assert.match(runner, /assertStagingDatabaseTarget\(process\.env\)/);
+  assert.match(runner, /staging-project-guard\.mjs/);
+});
+
 test('return RPC is invoked with authenticated JWT claims, never as an anonymous user', () => {
   assert.match(runner, /request\.jwt\.claim\.sub/);
   assert.match(runner, /SET LOCAL ROLE authenticated/);

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { assertStagingDatabaseTarget } from './staging-project-guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = process.env.POS_E2E_FIXTURE;
@@ -20,6 +21,7 @@ function config() {
   for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD']) {
     if (!process.env[key]) throw new Error(`Missing ${key}; end-to-end staging requires an explicit DB connection.`);
   }
+  assertStagingDatabaseTarget(process.env);
   if (process.env.PGHOST.includes('pooler.supabase.com') && !process.env.PGPORT) {
     throw new Error('Set PGPORT explicitly for the Supabase pooler.');
   }

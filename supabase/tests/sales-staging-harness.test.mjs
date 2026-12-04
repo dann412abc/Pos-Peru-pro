@@ -11,6 +11,11 @@ test('el arnés exige doble confirmación y fixture antes de conectarse', () => 
   assert.match(runner, /if \(enabled\)[\s\S]*require\('pg'\)/);
 });
 
+test('el arnés rechaza conexiones ajenas a Controla-Ventas-Staging', () => {
+  assert.match(runner, /assertStagingDatabaseTarget\(process\.env\)/);
+  assert.match(runner, /staging-project-guard\.mjs/);
+});
+
 test('el arnés deriva identidad JWT de prueba y asume rol authenticated', () => {
   assert.match(runner, /request\.jwt\.claim\.sub/);
   assert.match(runner, /SET LOCAL ROLE authenticated/);

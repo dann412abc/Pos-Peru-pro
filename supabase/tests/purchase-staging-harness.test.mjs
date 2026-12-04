@@ -12,6 +12,11 @@ test('purchase harness requires explicit opt-in, fixture and isolated pg depende
   assert.match(runner, /POS_PURCHASE_FIXTURE/);
 });
 
+test('purchase harness refuses database targets other than Controla-Ventas-Staging', () => {
+  assert.match(runner, /assertStagingDatabaseTarget\(process\.env\)/);
+  assert.match(runner, /staging-project-guard\.mjs/);
+});
+
 test('purchase RPC is always invoked with authenticated JWT claims', () => {
   assert.match(runner, /request\.jwt\.claim\.sub/);
   assert.match(runner, /SET LOCAL ROLE authenticated/);

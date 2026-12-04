@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { assertStagingDatabaseTarget } from './staging-project-guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = process.env.POS_PURCHASE_FIXTURE;
@@ -22,6 +23,7 @@ function connectionConfig() {
   for (const key of required) {
     if (!process.env[key]) throw new Error(`Missing ${key}; purchase staging tests require an explicit database connection.`);
   }
+  assertStagingDatabaseTarget(process.env);
   if (process.env.PGHOST.includes('pooler.supabase.com') && !process.env.PGPORT) {
     throw new Error('Set PGPORT explicitly for the Supabase pooler.');
   }

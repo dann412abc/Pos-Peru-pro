@@ -8,6 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const sales = readFileSync(resolve(here, 'sales-transaction-staging.integration.test.mjs'), 'utf8');
 const purchases = readFileSync(resolve(here, 'purchase-receipt-staging.integration.test.mjs'), 'utf8');
 const returns = readFileSync(resolve(here, 'returns-transaction-staging.integration.test.mjs'), 'utf8');
+const e2e = readFileSync(resolve(here, 'pos-end-to-end-transaction-staging.integration.test.mjs'), 'utf8');
+const stagingGuard = readFileSync(resolve(here, 'staging-project-guard.mjs'), 'utf8');
 
 test('el recorrido completo tiene arneses transaccionales para compra, venta y devolución', () => {
   assert.match(purchases, /pos_compra_recibir_auth/);
@@ -40,6 +42,15 @@ test('todos los arneses exigen opt-in y fixture antes de abrir conexión', () =>
     assert.match(source, /Boolean\(fixturePath\)/);
     assert.match(source, /if \(enabled\)[\s\S]*require\('pg'\)/);
   }
+});
+
+test('todos los arneses transaccionales se fijan a Staging y bloquean el ref de producción', () => {
+  for (const source of [purchases, sales, returns, e2e]) {
+    assert.match(source, /assertStagingDatabaseTarget\(process\.env\)/);
+    assert.match(source, /staging-project-guard\.mjs/);
+  }
+  assert.match(stagingGuard, /wcmlpsofikffcwijnuut/);
+  assert.match(stagingGuard, /tmbhvgwopbfbfnokwfve/);
 });
 
 test('ningún flujo normal confirma datos y los fallos esperados usan savepoint', () => {
