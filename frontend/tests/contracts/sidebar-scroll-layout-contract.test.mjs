@@ -18,7 +18,7 @@ test('el área de trabajo tiene scroll vertical propio y contiene el desplazamie
 
 test('la barra lateral mantiene sus extremos fijos y desplaza solo el menú', () => {
   assert.match(sidebar, /className=\{\x60pos-sidebar fixed inset-y-0 left-0[^\x60]*h-screen h-dvh[^\x60]*overflow-hidden[^\x60]*lg:sticky/);
-  assert.ok(styles.includes('.pos-app-shell,\\n.pos-sidebar {'), 'missing viewport height rules');
+  assert.ok(styles.includes('.pos-app-shell,\n.pos-sidebar {'), 'missing viewport height rules');
   assert.ok(styles.includes('height: 100vh;') && styles.includes('height: 100dvh;'), 'missing viewport fallback and dynamic height');
   assert.ok(styles.includes('@media print') && styles.includes('overflow: visible !important;'), 'print overflow must be restored');
   assert.match(sidebar, /<nav className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain/);
