@@ -93,6 +93,38 @@ export async function onRequest({ request, env, params }) {
   }
   if (!supabase) return json({ error: 'SUPABASE_CONFIGURATION_MISSING', message: 'Configura SUPABASE_URL y SUPABASE_ANON_KEY en Cloudflare.' }, 503);
 
+
+  // Dashboard gerencial: lecturas agregadas por una RPC invoker, usando el JWT
+  // del usuario. La RPC aplica las políticas RLS de empresa y sucursal.
+  if (request.method === 'GET' && route === 'dashboard') {
+    const token = getBearer(request);
+    if (!token) return json({ error: 'UNAUTHORIZED', message: 'Inicia sesión para consultar el dashboard.' }, 401);
+    try {
+      const response = await fetch(new URL('/rest/v1/rpc/pos_dashboard_gerencial_auth', supabase), {
+        method: 'POST',
+        headers: {
+          apikey: edgeEnv.SUPABASE_ANON_KEY,
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+          'accept-profile': 'public',
+          'content-profile': 'public',
+        },
+        body: JSON.stringify({ p_sucursal_id: null }),
+      });
+      if (response.status === 401) return json({ error: 'UNAUTHORIZED', message: 'La sesión venció. Inicia sesión nuevamente.' }, 401);
+      if (response.status === 403) return json({ error: 'DASHBOARD_FORBIDDEN', message: 'No tienes permiso para consultar estos indicadores.' }, 403);
+      if (response.status === 404) return json({ error: 'DASHBOARD_MIGRATION_REQUIRED', message: 'El resumen gerencial aún no está disponible en Staging.' }, 409);
+      if (!response.ok) return json({ error: 'DASHBOARD_READ_FAILED', message: 'No se pudieron consultar los indicadores en Staging.' }, 502);
+      const data = await response.json().catch(() => null);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return json({ error: 'DASHBOARD_INVALID_RESPONSE', message: 'Staging devolvió un resumen inválido.' }, 502);
+      }
+      return json(data);
+    } catch {
+      return json({ error: 'DASHBOARD_UNAVAILABLE', message: 'No se pudo conectar con el resumen gerencial de Staging.' }, 502);
+    }
+  }
+
   // Supabase Auth: password login, refresh, logout y recuperación.
   if (request.method === 'POST' && route === 'auth/login') {
     let body;
