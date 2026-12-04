@@ -22,10 +22,89 @@ export type SupabaseDashboard = {
   tendencias: { ventasDiarias:Array<{fecha:string;ventas:number}>; ventasMensuales:Array<{periodo:string;ventas:number}> };
 };
 
+type JsonObject = Record<string, unknown>;
+
+function object(value: unknown, field: string): JsonObject {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('El resumen de Staging contiene una estructura inválida en ' + field + '.');
+  }
+  return value as JsonObject;
+}
+
+function array(value: unknown, field: string): unknown[] {
+  if (!Array.isArray(value)) throw new Error('El resumen de Staging contiene una lista inválida en ' + field + '.');
+  return value;
+}
+
 function numeric(value: unknown, field: string): number {
-  const number = Number(value);
-  if (!Number.isFinite(number)) throw new Error('El resumen de Staging contiene un valor inválido en ' + field + '.');
+  const isNumericInput = typeof value === 'number' ||
+    (typeof value === 'string' && value.trim().length > 0);
+  const number = isNumericInput ? Number(value) : Number.NaN;
+  if (!Number.isFinite(number)) {
+    throw new Error('El resumen de Staging contiene un valor inválido en ' + field + '.');
+  }
   return number;
+}
+
+function integer(value: unknown, field: string): number {
+  const number = numeric(value, field);
+  if (!Number.isSafeInteger(number)) {
+    throw new Error('El resumen de Staging contiene un entero inválido en ' + field + '.');
+  }
+  return number;
+}
+
+function requiredText(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error('El resumen de Staging contiene un texto inválido en ' + field + '.');
+  }
+  return value.trim();
+}
+
+function optionalText(value: unknown, field: string): string {
+  if (value == null) return '';
+  if (typeof value !== 'string') {
+    throw new Error('El resumen de Staging contiene un texto inválido en ' + field + '.');
+  }
+  return value.trim();
+}
+
+function dateValue(value: unknown, field: string): string {
+  const date = requiredText(value, field);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+    throw new Error('El resumen de Staging contiene una fecha inválida en ' + field + '.');
+  }
+  const parsed = new Date(date + 'T00:00:00.000Z');
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error('El resumen de Staging contiene una fecha inválida en ' + field + '.');
+  }
+  return date;
+}
+
+function monthValue(value: unknown, field: string): string {
+  const month = requiredText(value, field);
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new Error('El resumen de Staging contiene un periodo inválido en ' + field + '.');
+  }
+  return month;
+}
+
+function parseAlert(value: unknown, index: number): SupabaseDashboardAlert {
+  const row = object(value, 'inventario.stockBajo[' + index + ']');
+  if (row.tipo !== 'PRODUCTO' && row.tipo !== 'VARIANTE') {
+    throw new Error('El resumen de Staging contiene un tipo de alerta inválido.');
+  }
+  return {
+    tipo: row.tipo,
+    productoId: integer(row.productoId, 'stockBajo.productoId'),
+    varianteId: row.varianteId == null ? null : integer(row.varianteId, 'stockBajo.varianteId'),
+    codigo: optionalText(row.codigo, 'stockBajo.codigo'),
+    nombre: requiredText(row.nombre, 'stockBajo.nombre'),
+    sucursalId: integer(row.sucursalId, 'stockBajo.sucursalId'),
+    sucursalNombre: requiredText(row.sucursalNombre, 'stockBajo.sucursalNombre'),
+    stock: numeric(row.stock, 'stockBajo.stock'),
+    stockMinimo: numeric(row.stockMinimo, 'stockBajo.stockMinimo'),
+  };
 }
 
 export async function fetchSupabaseDashboard(): Promise<SupabaseDashboard> {
@@ -35,50 +114,59 @@ export async function fetchSupabaseDashboard(): Promise<SupabaseDashboard> {
     headers: { Authorization: 'Bearer ' + token },
     timeout: 20000,
   });
-  const data = response.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data) ||
-      !data.ventas || !data.productos || !data.inventario || !data.periodo ||
-      !Array.isArray(data.inventario.stockBajo) || !Array.isArray(data.sucursales) ||
-      !data.tendencias || !Array.isArray(data.tendencias.ventasDiarias) ||
-      !Array.isArray(data.tendencias.ventasMensuales)) {
-    throw new Error('Supabase devolvió un dashboard incompleto.');
-  }
+
+  const data = object(response.data, 'raíz');
+  const periodo = object(data.periodo, 'periodo');
+  const ventas = object(data.ventas, 'ventas');
+  const productos = object(data.productos, 'productos');
+  const inventario = object(data.inventario, 'inventario');
+  const tendencias = object(data.tendencias, 'tendencias');
+
   return {
-    periodo: { fecha: String(data.periodo.fecha), inicioMes: String(data.periodo.inicioMes) },
+    periodo: {
+      fecha: dateValue(periodo.fecha, 'periodo.fecha'),
+      inicioMes: dateValue(periodo.inicioMes, 'periodo.inicioMes'),
+    },
     ventas: {
-      ventasHoy: numeric(data.ventas.ventasHoy, 'ventasHoy'),
-      operacionesHoy: numeric(data.ventas.operacionesHoy, 'operacionesHoy'),
-      ventasMes: numeric(data.ventas.ventasMes, 'ventasMes'),
-      operacionesMes: numeric(data.ventas.operacionesMes, 'operacionesMes'),
-      ventasMesAnterior: numeric(data.ventas.ventasMesAnterior, 'ventasMesAnterior'),
-      variacionMensual: data.ventas.variacionMensual == null ? null : numeric(data.ventas.variacionMensual, 'variacionMensual'),
+      ventasHoy: numeric(ventas.ventasHoy, 'ventas.ventasHoy'),
+      operacionesHoy: integer(ventas.operacionesHoy, 'ventas.operacionesHoy'),
+      ventasMes: numeric(ventas.ventasMes, 'ventas.ventasMes'),
+      operacionesMes: integer(ventas.operacionesMes, 'ventas.operacionesMes'),
+      ventasMesAnterior: numeric(ventas.ventasMesAnterior, 'ventas.ventasMesAnterior'),
+      variacionMensual: ventas.variacionMensual == null ? null : numeric(ventas.variacionMensual, 'ventas.variacionMensual'),
     },
-    productos: { registrados: numeric(data.productos.registrados, 'productos.registrados') },
+    productos: { registrados: integer(productos.registrados, 'productos.registrados') },
     inventario: {
-      existencias: numeric(data.inventario.existencias, 'inventario.existencias'),
-      alertas: numeric(data.inventario.alertas, 'inventario.alertas'),
-      stockBajo: data.inventario.stockBajo.map((row: any) => ({
-        tipo: row.tipo === 'VARIANTE' ? 'VARIANTE' : 'PRODUCTO',
-        productoId: numeric(row.productoId, 'stockBajo.productoId'),
-        varianteId: row.varianteId == null ? null : numeric(row.varianteId, 'stockBajo.varianteId'),
-        codigo: String(row.codigo || ''),
-        nombre: String(row.nombre || ''),
-        sucursalId: numeric(row.sucursalId, 'stockBajo.sucursalId'),
-        sucursalNombre: String(row.sucursalNombre || ''),
-        stock: numeric(row.stock, 'stockBajo.stock'),
-        stockMinimo: numeric(row.stockMinimo, 'stockBajo.stockMinimo'),
-      })),
+      existencias: numeric(inventario.existencias, 'inventario.existencias'),
+      alertas: integer(inventario.alertas, 'inventario.alertas'),
+      stockBajo: array(inventario.stockBajo, 'inventario.stockBajo').map(parseAlert),
     },
-    sucursales: data.sucursales.map((row: any) => ({
-      id: numeric(row.id, 'sucursales.id'), nombre: String(row.nombre || ''),
-      ventasMes: numeric(row.ventasMes, 'sucursales.ventasMes'),
-      operacionesMes: numeric(row.operacionesMes, 'sucursales.operacionesMes'),
-      existencias: numeric(row.existencias, 'sucursales.existencias'),
-      alertas: numeric(row.alertas, 'sucursales.alertas'),
-    })),
+    sucursales: array(data.sucursales, 'sucursales').map((value, index) => {
+      const row = object(value, 'sucursales[' + index + ']');
+      return {
+        id: integer(row.id, 'sucursales.id'),
+        nombre: requiredText(row.nombre, 'sucursales.nombre'),
+        ventasMes: numeric(row.ventasMes, 'sucursales.ventasMes'),
+        operacionesMes: integer(row.operacionesMes, 'sucursales.operacionesMes'),
+        existencias: numeric(row.existencias, 'sucursales.existencias'),
+        alertas: integer(row.alertas, 'sucursales.alertas'),
+      };
+    }),
     tendencias: {
-      ventasDiarias: data.tendencias.ventasDiarias.map((row: any) => ({ fecha: String(row.fecha), ventas: numeric(row.ventas, 'tendencias.ventasDiarias') })),
-      ventasMensuales: data.tendencias.ventasMensuales.map((row: any) => ({ periodo: String(row.periodo), ventas: numeric(row.ventas, 'tendencias.ventasMensuales') })),
+      ventasDiarias: array(tendencias.ventasDiarias, 'tendencias.ventasDiarias').map((value, index) => {
+        const row = object(value, 'tendencias.ventasDiarias[' + index + ']');
+        return {
+          fecha: dateValue(row.fecha, 'tendencias.ventasDiarias.fecha'),
+          ventas: numeric(row.ventas, 'tendencias.ventasDiarias.ventas'),
+        };
+      }),
+      ventasMensuales: array(tendencias.ventasMensuales, 'tendencias.ventasMensuales').map((value, index) => {
+        const row = object(value, 'tendencias.ventasMensuales[' + index + ']');
+        return {
+          periodo: monthValue(row.periodo, 'tendencias.ventasMensuales.periodo'),
+          ventas: numeric(row.ventas, 'tendencias.ventasMensuales.ventas'),
+        };
+      }),
     },
   };
 }
