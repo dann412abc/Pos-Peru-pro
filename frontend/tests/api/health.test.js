@@ -8,7 +8,7 @@ test('Pages health endpoint reports release and server-side configuration only',
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.deployment, 'cloudflare-pages');
-  assert.equal(body.version, '1.44.77');
+  assert.equal(body.version, '1.44.79');
   assert.equal(body.supabaseConfigured, true);
   assert.equal(body.legacyApiConfigured, false);
   assert.equal(response.headers.get('cache-control'), 'no-store, max-age=0');
