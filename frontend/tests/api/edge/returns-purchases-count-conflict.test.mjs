@@ -10,7 +10,8 @@ test('purchase stock writers translate the open physical-count conflict for oper
   assert.match(purchases, /data\?\.error === 'INVENTORY_COUNT_OPEN'/);
   assert.match(purchases, /Cierra el conteo antes de recibir o devolver compras/);
   for (const route of ['/api/edge/purchases/receive', '/api/edge/purchases/return', '/api/edge/purchases/cancel']) {
-    const index = purchases.indexOf(route);
+    // Match the quoted route exactly; `/return` is also a prefix of `/return-preview`.
+    const index = purchases.indexOf(`'${route}'`);
     assert.notEqual(index, -1, `missing purchase route ${route}`);
     assert.match(purchases.slice(index - 100, index + 400), /rethrowInventoryCountConflict\(error\)/);
   }

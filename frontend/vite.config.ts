@@ -18,7 +18,11 @@ export default defineConfig({
   test: {
     // La suite de Vitest cubre pruebas unitarias del frontend.
     // Los contratos de Cloudflare/Edge y Supabase se ejecutan por sus pasos Node dedicados en CI.
-    include: ['src/**/*.{test,spec}.{js,ts,jsx,tsx}', 'tests/api/edge/edge.test.js'],
+    include: [
+      'src/**/*.{test,spec}.{js,ts,jsx,tsx}',
+      'tests/api/edge/edge.test.js',
+      'tests/api/edge/inventory-count-lock-errors.test.mjs',
+    ],
     environment: 'node',
   },
   server: {
