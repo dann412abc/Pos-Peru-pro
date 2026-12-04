@@ -59,7 +59,7 @@ export default function Sidebar({ abierto, alCerrar }: { abierto: boolean; alCer
       {/* Overlay para móvil/tablet */}
       {abierto && <div className="fixed inset-0 bg-black/40 z-30 lg:hidden" onClick={alCerrar} />}
       <aside
-        className={`fixed lg:sticky lg:top-0 lg:h-screen lg:max-h-screen inset-y-0 left-0 z-40 w-64 bg-primario-700 text-white flex flex-col transition-transform duration-200 ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen h-dvh w-64 shrink-0 flex-col overflow-hidden bg-primario-700 text-white transition-transform duration-200 lg:sticky lg:top-0 lg:bottom-auto lg:max-h-screen ${
           abierto ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -78,7 +78,7 @@ export default function Sidebar({ abierto, alCerrar }: { abierto: boolean; alCer
           <span className="truncate">{usuario?.sucursalNombre}</span>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 px-2 space-y-1">
           {items.map((item) => {
             const Icono = item.icono;
             return (
