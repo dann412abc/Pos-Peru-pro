@@ -86,6 +86,9 @@ jobs:
       - name: Validate POS Supabase catalog UI contract
         working-directory: frontend
         run: node --test tests/contracts/pos-supabase-catalog-ui-contract.test.mjs
+      - name: Validate independent sidebar and workspace scrolling
+        working-directory: frontend
+        run: node --test tests/contracts/sidebar-scroll-layout-contract.test.mjs
       - name: Run complete frontend unit test suite
         working-directory: frontend
         run: npm test
