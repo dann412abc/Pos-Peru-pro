@@ -1,58 +1,60 @@
-# Beta visual 1.44.79 — Cloudflare Pages Preview
+# Preview 1.44.79 — Cloudflare Pages + Supabase Staging
 
-## Propósito y límites
+## Propósito y alcance actual
 
-Esta publicación es una **beta visual/de demostración**, destinada a revisar navegación, presentación y adaptación a PC y Android. No está autorizada para registrar ventas, compras, cobros, devoluciones ni movimientos reales.
+Esta rama ya no debe describirse como una beta puramente visual/desconectada. El código del Preview usa Supabase Auth y fija las rutas Edge al proyecto aislado **Controla-Ventas-Staging**.
 
 - Rama: `work/returns-register-1.44.79`
-- Versión frontend: `1.44.79`
-- Backend objetivo: Cloudflare Pages Functions; no requiere VPS.
-- Supabase: no conectar en esta beta visual.
-- No aplicar migraciones SQL ni habilitar RPC en producción.
+- Versión: `1.44.79`
+- Plataforma: Cloudflare Pages Functions; no requiere VPS.
+- Proyecto Supabase de Preview: `wcmlpsofikffcwijnuut` (Controla-Ventas-Staging).
+- El código del cliente fuerza Supabase Auth para esta rama de Cloudflare Pages Preview.
+- Las funciones Edge del hostname Preview sustituyen cualquier configuración heredada por el URL y la clave pública de Staging. Nunca deben usar el proyecto de producción.
 
-## Configuración del entorno Preview
+## Funcionalidad confirmada y límites
 
-En Cloudflare Dashboard → Workers & Pages → proyecto → Settings → Environment variables, configura **solo para Preview**:
+Confirmado en el estado de trabajo anterior:
 
-| Variable de build | Valor |
-|---|---|
-| `VITE_API_URL` | `/api` |
-| `VITE_DEMO_MODE` | `true` |
-| `VITE_AUTH_PROVIDER` | `legacy` |
-| `VITE_SUPABASE_SALES_ENABLED` | `false` |
+1. Inicio de sesión, perfil POS y recuperación de contraseña mediante Supabase Auth en Staging.
+2. Dashboard de lectura mediante `pos_dashboard_gerencial_auth`, con RLS y permiso `authenticated`; el rol `anon` no tiene ejecución.
+3. Inclusión del tipo `NV` (Nota de venta) en los cuatro filtros de comprobantes del dashboard mediante el cambio de Staging del 4 de diciembre de 2026.
+4. La bandera `VITE_SUPABASE_SALES_ENABLED` permanece desactivada. La ruta de ventas no queda habilitada por el solo hecho de que Auth funcione.
 
-No copies estos valores a Production. No agregues `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `API_ORIGIN` ni `POS_API_ORIGIN` a esta beta visual. No habilites RPC.
+No asumir que los demás módulos están integrados de extremo a extremo. No registrar ventas, compras, cobros, devoluciones, anulaciones, movimientos de caja, ajustes de inventario, mermas, conteos ni transferencias. La caja debe permanecer cerrada en las pruebas de interfaz. Para habilitar cada operación se requiere autorización explícita, migraciones aplicadas a Staging con revisión previa y pruebas transaccionales aisladas.
 
-## Publicación desde Git
+## Comprobación del entorno
 
-1. Conecta el repositorio `dann412abc/Pos-Peru-pro` a Cloudflare Pages si todavía no está conectado.
-2. Root directory: `frontend`.
-3. Build command: `npm ci && npm run build`.
-4. Build output directory: `dist`.
-5. Selecciona la rama `work/returns-register-1.44.79` para el Preview deployment.
-6. Confirma que las cuatro variables anteriores estén asignadas al entorno Preview y que `VITE_DEMO_MODE` no esté habilitado en Production.
-7. Espera a que Cloudflare termine el build y abra la URL de Preview de esa rama.
+En la URL Preview de la rama, consulta:
 
-Las variables `VITE_*` se incorporan durante la compilación: si las modificas, vuelve a desplegar Preview.
+- `GET /api/edge/health`: debe devolver `ok: true`, `previewStagingOnly: true`, `previewProjectReady: true` y `requiredPreviewProject: "Controla-Ventas-Staging"`.
+- `GET /api/health`: informa del despliegue Cloudflare y la versión `1.44.79`. Su campo `supabaseConfigured` refleja variables de entorno de Pages; para comprobar el destino efectivo del Preview usa `/api/edge/health`, que aplica el pin de Staging desde el código.
+- Tras iniciar sesión, abre el Dashboard. Es posible que los indicadores no tengan actividad comercial; no generar transacciones para hacerlos aparecer.
 
-## Verificación visual
+El éxito del CI no demuestra que Cloudflare haya publicado el último commit. Verifica en Cloudflare Pages el SHA asociado al último deployment antes de evaluar el sitio.
 
-- Abre la URL Preview en PC y Android.
-- Comprueba inicio de sesión de demostración, menú, productos, navegación y diseño adaptable.
-- Credenciales demo documentadas: `admin / 123456` o `cajero / 123456`. Solo para datos locales de demostración.
-- `/api/health` debe devolver `ok: true`, `deployment: cloudflare-pages` y `version: 1.44.79`.
-- `supabaseConfigured: false` es esperado en esta beta visual.
-- No introduzcas datos personales ni comerciales reales. No uses esta beta para operaciones de caja.
+## Configuración y seguridad
 
-## Criterio para pasar a beta funcional
+- Mantener `VITE_SUPABASE_SALES_ENABLED=false`.
+- No configurar `API_ORIGIN` ni `POS_API_ORIGIN` para ocultar avisos o reenviar tráfico a un VPS.
+- No copiar secretos ni variables de producción al Preview.
+- La clave incluida en el Edge es una clave pública de privilegio bajo; no es una `service_role` ni una clave secreta.
+- No cambiar variables de Production ni promover esta rama a producción.
+- El flujo de recuperación redirige al hostname estable de Preview configurado en el código. No sustituirlo sin actualizar y probar la ruta de recuperación.
 
-No promover a Production ni conectar Supabase hasta:
-1. Tener respaldo verificable y plan de restauración de la base.
-2. Revisar y adaptar las migraciones preview al esquema real.
-3. Instalar primero en un proyecto Supabase de staging separado.
-4. Validar identidad, RLS, RPC y permisos con usuarios de prueba.
-5. Ejecutar pruebas transaccionales reales de compra → lote → venta FEFO → caja → devolución → inventario en staging.
-6. Confirmar compilación y pruebas de integración sin fallos.
-7. Aprobar explícitamente el cambio de entorno y las operaciones permitidas.
+## Migraciones y pruebas pendientes
 
-**Estado:** beta visual preparada para publicación en Preview; todavía no es una beta funcional conectada a datos reales ni una versión apta para producción comercial.
+Las migraciones `202612050001_sales_idempotency_branch_scope.sql`, `202612050002_inventory_transfer_admin_only.sql` y `202612050003_returns_replay_branch_scope.sql` son cambios de Preview sujetos a revisión y **no se consideran aplicadas a Staging**. El CI comprueba contratos estáticos; no ejecuta esas migraciones ni confirma transacciones en la base de datos.
+
+Antes de habilitar el circuito completo, todavía hay que verificar en Staging y con autorización separada:
+
+1. Compra → lote → venta FEFO.
+2. Caja y conciliación de pagos/reembolsos.
+3. Devolución parcial → restitución al lote original → inventario.
+4. Reintentos idempotentes y acceso por sucursal con usuarios de roles distintos.
+5. Rollback y ausencia de fixtures residuales.
+
+La emisión electrónica, nota de crédito electrónica y conexión SUNAT/OSE también requieren completar su proveedor y validación.
+
+## Regla operativa
+
+Este Preview sirve para validar Auth, dashboard de lectura e interfaz bajo aislamiento de Staging. No es producción y no está autorizado para operaciones comerciales reales. Producción Supabase `tmbhvgwopbfbfnokwfve` y la rama `main` permanecen fuera de este procedimiento.
