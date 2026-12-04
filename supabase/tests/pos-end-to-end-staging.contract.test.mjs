@@ -53,6 +53,14 @@ test('todos los arneses transaccionales se fijan a Staging y bloquean el ref de 
   assert.match(stagingGuard, /tmbhvgwopbfbfnokwfve/);
 });
 
+test('el flujo integral exige stock final y lote FEFO exactos en el fixture', () => {
+  assert.match(e2e, /scenario\.expected\.finalStock is required/);
+  assert.match(e2e, /scenario\.expected\.restoredLotCode is required/);
+  assert.match(e2e, /after\.stock - expectedFinalStock/);
+  assert.match(e2e, /row\.codigo_lote === s\.expected\.restoredLotCode/);
+  assert.doesNotMatch(e2e, /if \(s\.expected\?\.(?:finalStock|restoredLotCode)/);
+});
+
 test('ningún flujo normal confirma datos y los fallos esperados usan savepoint', () => {
   for (const source of [purchases, sales, returns]) {
     assert.match(source, /SAVEPOINT before_expected_failure/);

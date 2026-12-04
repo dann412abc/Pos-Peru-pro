@@ -119,6 +119,10 @@ test('flujo transaccional compra → venta → caja → devolución → inventar
         ...(s.returnAfterSale.reference ? { referencia: s.returnAfterSale.reference } : {}) }]
     };
     assert.ok(returnPayload.idempotencyKey, 'return idempotencyKey is required');
+    const expectedFinalStock = Number(s.expected?.finalStock);
+    assert.ok(Number.isFinite(expectedFinalStock) && expectedFinalStock >= 0, 'scenario.expected.finalStock is required');
+    assert.ok(typeof s.expected?.restoredLotCode === 'string' && s.expected.restoredLotCode.trim(),
+      'scenario.expected.restoredLotCode is required');
     await authenticated(client);
     const returned = (await client.query(
       'SELECT public.pos_devolucion_registrar_auth($1::integer,$2::jsonb) AS result',
@@ -145,13 +149,9 @@ test('flujo transaccional compra → venta → caja → devolución → inventar
     assert.ok(after.counts.cash_movements > before.counts.cash_movements, 'sale and refund must write cash ledger movements');
     assert.ok(after.counts.inventory_movements > before.counts.inventory_movements, 'purchase and sale must write inventory movements');
     assert.ok(after.stock >= before.stock, 'return must restore stock after sale');
-    if (s.expected?.finalStock !== undefined) {
-      assert.ok(Math.abs(after.stock - Number(s.expected.finalStock)) < 0.001, 'final stock must match fixture');
-    }
-    if (s.expected?.restoredLotCode) {
-      assert.ok(returnLines.rows.some(row => row.codigo_lote === s.expected.restoredLotCode),
-        'return must restore the lot consumed by FEFO sale');
-    }
+    assert.ok(Math.abs(after.stock - expectedFinalStock) < 0.001, 'final stock must match fixture');
+    assert.ok(returnLines.rows.some(row => row.codigo_lote === s.expected.restoredLotCode),
+      'return must restore the FEFO lot specified by fixture');
 
     await authenticated(client);
     const replay = (await client.query(
