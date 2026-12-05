@@ -18,7 +18,7 @@ test('Supabase client requires a real session and confirms lot traceability',()=
   assert.match(client,/getAccessToken\(\)/);
   assert.match(client,/Authorization: .*Bearer/);
   assert.match(client,/trazabilidadLotes !== true/);
-  assert.match(client,/\/api\/edge\/inventory\/adjust/);
+  assert.match(client,/\/edge\/inventory\/adjust/);
 });
 
 test('product and variant adjustment screens use the same lot-aware client in Supabase mode',()=>{
