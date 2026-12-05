@@ -1,5 +1,4 @@
-import axios from 'axios';
-import { getAccessToken } from './client';
+import { api, getAccessToken } from './client';
 
 function authHeaders() {
   const token = getAccessToken();
@@ -9,7 +8,7 @@ function authHeaders() {
 
 export async function fetchSupabaseReturns(sucursalId?: number): Promise<any[]> {
   if (sucursalId !== undefined && (!Number.isSafeInteger(sucursalId) || sucursalId <= 0)) throw new Error('Selecciona una sucursal válida.');
-  const response = await axios.get('/api/edge/returns/list', { headers: authHeaders(), params: sucursalId ? { sucursalId } : {}, timeout: 15000 });
+  const response = await api.get('/edge/returns/list', { headers: authHeaders(), params: sucursalId ? { sucursalId } : {}, timeout: 15000 });
   if (!Array.isArray(response.data)) throw new Error('Supabase devolvió un historial de devoluciones inválido.');
   return response.data.map((d: any) => ({
     ...d,
@@ -29,14 +28,14 @@ export async function searchSupabaseReturnReceipts(termino: string, sucursalId?:
   const q = String(termino || '').trim();
   if (q.length < 2 || q.length > 80) throw new Error('Escribe entre 2 y 80 caracteres para buscar.');
   if (sucursalId !== undefined && (!Number.isSafeInteger(sucursalId) || sucursalId <= 0)) throw new Error('Selecciona una sucursal válida.');
-  const response = await axios.get('/api/edge/returns/search', { headers: authHeaders(), params: { q, ...(sucursalId !== undefined ? { sucursalId } : {}) }, timeout: 15000 });
+  const response = await api.get('/edge/returns/search', { headers: authHeaders(), params: { q, ...(sucursalId !== undefined ? { sucursalId } : {}) }, timeout: 15000 });
   if (!Array.isArray(response.data)) throw new Error('Supabase devolvió una búsqueda de comprobantes inválida.');
   return response.data;
 }
 
 export async function fetchSupabaseReturnAvailability(comprobanteId: number): Promise<any> {
   if (!Number.isSafeInteger(comprobanteId) || comprobanteId <= 0) throw new Error('Selecciona un comprobante válido.');
-  const response = await axios.get('/api/edge/returns/availability', { headers: authHeaders(), params: { comprobanteId }, timeout: 15000 });
+  const response = await api.get('/edge/returns/availability', { headers: authHeaders(), params: { comprobanteId }, timeout: 15000 });
   const data = response.data;
   if (!data || !data.comprobante || !Array.isArray(data.lineas)) throw new Error('Supabase devolvió una disponibilidad de devolución inválida.');
   return data;
@@ -68,7 +67,7 @@ export async function preflightSupabaseReturn(
   if (!Array.isArray(payload.lineas) || payload.lineas.length < 1 || payload.lineas.length > 100) {
     throw new Error('Selecciona entre 1 y 100 líneas para prevalidar.');
   }
-  const response = await axios.post('/api/edge/rpc/pos_devolucion_prevalidar_auth', {
+  const response = await api.post('/edge/rpc/pos_devolucion_prevalidar_auth', {
     p_comprobante_id: comprobanteId,
     p_payload: {
       motivo,
@@ -119,7 +118,7 @@ export async function registerSupabaseReturn(
   }
   let response;
   try {
-    response = await axios.post('/api/edge/returns/register', {
+    response = await api.post('/edge/returns/register', {
       comprobanteId, motivo, idempotencyKey: key, lineas: payload.lineas, pagos,
     }, { headers: authHeaders(), timeout: 45000 });
   } catch (error: any) {
@@ -147,7 +146,7 @@ export async function registerSupabaseReturn(
  * Es una consulta de diagnóstico: no modifica datos ni habilita el registro por sí sola.
  */
 export async function verifySupabaseReturnsSchema(): Promise<any> {
-  const response = await axios.post('/api/edge/rpc/pos_devolucion_esquema_verificar_auth', {}, {
+  const response = await api.post('/edge/rpc/pos_devolucion_esquema_verificar_auth', {}, {
     headers: authHeaders(),
     timeout: 20000,
   });

@@ -1,6 +1,5 @@
 import type { Venta } from '../types';
-import axios from 'axios';
-import { getAccessToken } from './client';
+import { api, getAccessToken } from './client';
 
 export type SupabaseSalePayload = {
   sucursalId: number;
@@ -46,7 +45,7 @@ export type SupabaseSaleRecovery = {
 };
 
 export async function consultarEstadoVentaSupabase(payload: SupabaseSalePayload): Promise<SupabaseSaleRecovery> {
-  const response = await axios.post('/api/edge/sales/idempotency-check', { payload }, {
+  const response = await api.post('/edge/sales/idempotency-check', { payload }, {
     headers: authHeaders(),
     timeout: 20000,
   });
@@ -69,7 +68,7 @@ export async function consultarDetalleComprobanteSupabase(comprobanteId: number)
   if (!Number.isSafeInteger(comprobanteId) || comprobanteId <= 0) {
     throw new Error('El identificador del comprobante no es válido.');
   }
-  const response = await axios.post('/api/edge/sales/comprobante-detail', { comprobanteId }, {
+  const response = await api.post('/edge/sales/comprobante-detail', { comprobanteId }, {
     headers: authHeaders(), timeout: 20000,
   });
   const result = response.data;
@@ -119,7 +118,7 @@ export async function crearVentaSupabase(payload: SupabaseSalePayload): Promise<
   }
 
   try {
-    const response = await axios.post('/api/edge/sales/register', { payload }, {
+    const response = await api.post('/edge/sales/register', { payload }, {
       headers: authHeaders(),
       timeout: 45000,
     });

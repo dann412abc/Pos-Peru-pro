@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('axios', () => ({ default: { get, post } }));
-vi.mock('./client', () => ({ getAccessToken: () => 'valid-supabase-jwt' }));
+vi.mock('./client', () => ({ api: { get, post }, getAccessToken: () => 'valid-supabase-jwt' }));
 
 import { fetchSupabaseCashSummary, fetchSupabaseCashMovements } from './supabaseCash';
 
@@ -21,7 +20,7 @@ describe('adaptador de Caja Supabase: conciliación de devoluciones', () => {
       porMetodo: { EFECTIVO: '80', TARJETA: '20', YAPE: '15.5', PLIN: '10', CREDITO: '0' },
     } });
     const summary = await fetchSupabaseCashSummary(9);
-    expect(get).toHaveBeenCalledWith('/api/edge/cash/summary', expect.objectContaining({
+    expect(get).toHaveBeenCalledWith('/edge/cash/summary', expect.objectContaining({
       headers: { Authorization: 'Bearer valid-supabase-jwt' },
       params: { cajaId: 9 },
     }));
@@ -65,7 +64,7 @@ describe('adaptador de Caja Supabase: conciliación de devoluciones', () => {
       motivo: 'Devolución #8', createdAt: '2026-11-09T10:00:00.000Z',
     }] });
     const movements = await fetchSupabaseCashMovements(9);
-    expect(get).toHaveBeenCalledWith('/api/edge/cash/movements', expect.objectContaining({
+    expect(get).toHaveBeenCalledWith('/edge/cash/movements', expect.objectContaining({
       headers: { Authorization: 'Bearer valid-supabase-jwt' },
       params: { cajaId: 9 },
     }));

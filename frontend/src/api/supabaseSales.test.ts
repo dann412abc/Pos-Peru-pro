@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('axios', () => ({ default: { post } }));
-vi.mock('./client', () => ({ getAccessToken: () => 'valid-supabase-jwt' }));
+vi.mock('./client', () => ({ api: { post }, getAccessToken: () => 'valid-supabase-jwt' }));
 
 import { crearVentaSupabase, consultarEstadoVentaSupabase, obtenerClaveVentaSupabase, limpiarClaveVentaSupabase, guardarIntentoVentaPendienteSupabase, obtenerIntentoVentaPendienteSupabase, consultarDetalleComprobanteSupabase } from './supabaseSales';
 
@@ -31,7 +30,7 @@ describe('adaptador de ventas Supabase', () => {
   it('llama exclusivamente a la RPC autenticada con p_payload', async () => {
     post.mockResolvedValue({ data: { ok: true, decision: 'CREATED', comprobanteId: 90, serie: 'B001', correlativo: 5, total: 10, trazabilidadFEFO: true } });
     const result = await crearVentaSupabase(payload);
-    expect(post).toHaveBeenCalledWith('/api/edge/sales/register', { payload }, expect.objectContaining({
+    expect(post).toHaveBeenCalledWith('/edge/sales/register', { payload }, expect.objectContaining({
       headers: { Authorization: 'Bearer valid-supabase-jwt' },
       timeout: 45000,
     }));
@@ -65,7 +64,7 @@ describe('adaptador de ventas Supabase', () => {
       } });
     const result = await crearVentaSupabase(payload);
     expect(post).toHaveBeenCalledTimes(2);
-    expect(post.mock.calls[1][0]).toBe('/api/edge/sales/idempotency-check');
+    expect(post.mock.calls[1][0]).toBe('/edge/sales/idempotency-check');
     expect(post.mock.calls[1][1]).toEqual({ payload });
     expect(result.comprobanteId).toBe(91);
     expect(result.idempotentReplay).toBe(true);
@@ -83,7 +82,7 @@ describe('adaptador de ventas Supabase', () => {
     const detail = { id: 90, serie: 'B001', correlativo: 5, total: 10, cliente: { nombre: 'Cliente' }, lineas: [{ productoId: 12 }], pagos: [{ metodoPago: 'YAPE', monto: 10 }] };
     post.mockResolvedValue({ data: detail });
     await expect(consultarDetalleComprobanteSupabase(90)).resolves.toEqual(detail);
-    expect(post).toHaveBeenCalledWith('/api/edge/sales/comprobante-detail', { comprobanteId: 90 }, expect.objectContaining({ timeout: 20000 }));
+    expect(post).toHaveBeenCalledWith('/edge/sales/comprobante-detail', { comprobanteId: 90 }, expect.objectContaining({ timeout: 20000 }));
   });
 
   it('rechaza detalle incompleto y no valida IDs incorrectos', async () => {
@@ -96,7 +95,7 @@ describe('adaptador de ventas Supabase', () => {
     post.mockResolvedValue({ data: { ok: true, existente: false, decision: 'NOT_FOUND_YET' } });
     const result = await consultarEstadoVentaSupabase(payload);
     expect(result.existente).toBe(false);
-    expect(post).toHaveBeenCalledWith('/api/edge/sales/idempotency-check', { payload }, expect.any(Object));
+    expect(post).toHaveBeenCalledWith('/edge/sales/idempotency-check', { payload }, expect.any(Object));
   });
 
   it('conserva la misma clave en almacenamiento durable entre recargas', () => {

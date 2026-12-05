@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('axios', () => ({ default: { get, post } }));
-vi.mock('./client', () => ({ getAccessToken: () => 'valid-supabase-jwt' }));
+vi.mock('./client', () => ({ api: { get, post }, getAccessToken: () => 'valid-supabase-jwt' }));
 
 import {
   fetchSupabaseReturns,
@@ -30,7 +29,7 @@ describe('adaptador de devoluciones Supabase', () => {
       totalDevolucion: '10.50', creditoRevertido: '2', montoReembolsado: '8.50',
     }] });
     const result = await fetchSupabaseReturns(2);
-    expect(get).toHaveBeenCalledWith('/api/edge/returns/list', expect.objectContaining({
+    expect(get).toHaveBeenCalledWith('/edge/returns/list', expect.objectContaining({
       headers: { Authorization: 'Bearer valid-supabase-jwt' },
       params: { sucursalId: 2 },
     }));
@@ -43,7 +42,7 @@ describe('adaptador de devoluciones Supabase', () => {
   it('busca comprobantes y valida longitud antes de consultar', async () => {
     get.mockResolvedValue({ data: [] });
     await expect(searchSupabaseReturnReceipts(' B001-00009 ', 2)).resolves.toEqual([]);
-    expect(get).toHaveBeenCalledWith('/api/edge/returns/search', expect.objectContaining({
+    expect(get).toHaveBeenCalledWith('/edge/returns/search', expect.objectContaining({
       params: { q: 'B001-00009', sucursalId: 2 },
     }));
     get.mockClear();
@@ -67,7 +66,7 @@ describe('adaptador de devoluciones Supabase', () => {
       creditoRevertido: 0, montoReembolsado: 10,
     } });
     const result = await registerSupabaseReturn(21, payload);
-    expect(post).toHaveBeenCalledWith('/api/edge/returns/register', {
+    expect(post).toHaveBeenCalledWith('/edge/returns/register', {
       comprobanteId: 21, ...payload,
     }, expect.objectContaining({
       headers: { Authorization: 'Bearer valid-supabase-jwt' },
