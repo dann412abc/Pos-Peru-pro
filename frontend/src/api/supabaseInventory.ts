@@ -1,5 +1,4 @@
-import axios from 'axios';
-import { getAccessToken } from './client';
+import { api, getAccessToken } from './client';
 
 export interface InventoryAdjustmentPayload {
   sucursalId: number;
@@ -25,7 +24,7 @@ export async function registrarAjusteInventarioSupabase(payload: InventoryAdjust
       !/^[A-Za-z0-9._:-]{12,100}$/.test(payload.idempotencyKey)) {
     throw new Error('Los datos del ajuste de inventario no son válidos.');
   }
-  const response = await axios.post('/api/edge/inventory/adjust', { payload }, {
+  const response = await api.post('/edge/inventory/adjust', { payload }, {
     headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!response.data || response.data.ok !== true || response.data.trazabilidadLotes !== true) {
@@ -66,7 +65,7 @@ export async function transferirInventarioSupabase(payload: InventoryTransferPay
       new Set(payload.lineas.map(line => `${line.productoId}:${line.varianteId ?? 'base'}`)).size !== payload.lineas.length) {
     throw new Error('Los datos de la transferencia no son válidos.');
   }
-  const response = await axios.post('/api/edge/inventory/transfers', {
+  const response = await api.post('/edge/inventory/transfers', {
     payload: { ...payload, motivo: payload.motivo.trim() },
   }, { headers: { Authorization: `Bearer ${token}` }, timeout: 45000 });
   if (!response.data || response.data.ok !== true || response.data.trazabilidadLotes !== true ||
@@ -103,7 +102,7 @@ export interface InventoryTransferHistoryEntry {
 export async function listarTransferenciasInventarioSupabase(): Promise<InventoryTransferHistoryEntry[]> {
   const token = getAccessToken();
   if (!token || token.startsWith('demo-')) throw new Error('Inicia sesión con Supabase para consultar transferencias.');
-  const response = await axios.get('/api/edge/inventory/transfers', {
+  const response = await api.get('/edge/inventory/transfers', {
     headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!Array.isArray(response.data) || response.data.some((item) =>
@@ -134,7 +133,7 @@ function supabaseInventoryToken(): string {
 export async function listarLotesMermaSupabase(sucursalId: number): Promise<any[]> {
   const token = supabaseInventoryToken();
   if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) throw new Error('Sucursal inválida.');
-  const response = await axios.get('/api/edge/inventory/waste/lots', {
+  const response = await api.get('/edge/inventory/waste/lots', {
     params: { sucursalId }, headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!Array.isArray(response.data)) throw new Error('Supabase no devolvió la lista de lotes.');
@@ -145,7 +144,7 @@ export async function listarLotesMermaSupabase(sucursalId: number): Promise<any[
 export async function listarMermasSupabase(sucursalId: number): Promise<any[]> {
   const token = supabaseInventoryToken();
   if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) throw new Error('Sucursal inválida.');
-  const response = await axios.get('/api/edge/inventory/waste/history', {
+  const response = await api.get('/edge/inventory/waste/history', {
     params: { sucursalId }, headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!Array.isArray(response.data)) throw new Error('Supabase no devolvió el historial de mermas.');
@@ -165,7 +164,7 @@ export async function registrarMermaSupabase(payload: InventoryWastePayload): Pr
       !/^[A-Za-z0-9._:-]{12,100}$/.test(payload.idempotencyKey)) {
     throw new Error('Los datos de la merma no son válidos.');
   }
-  const response = await axios.post('/api/edge/inventory/waste', {
+  const response = await api.post('/edge/inventory/waste', {
     payload: { ...payload, observacion: payload.observacion.trim() },
   }, { headers: { Authorization: `Bearer ${token}` }, timeout: 45000 });
   if (!response.data || response.data.ok !== true || response.data.trazabilidadLotes !== true) {
@@ -188,8 +187,8 @@ function inventoryCountToken(): string {
 
 async function inventoryCountRequest<T>(method: 'get' | 'post', path: string, data?: unknown): Promise<T> {
   const token = inventoryCountToken();
-  const response = await axios.request<T>({
-    method, url: `/api/edge/inventory/counts${path}`, data,
+  const response = await api.request<T>({
+    method, url: `/edge/inventory/counts${path}`, data,
     headers: { Authorization: `Bearer ${token}` }, timeout: 45000,
   });
   return response.data;
