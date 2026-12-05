@@ -29,8 +29,8 @@ test('FEFO sale allocation excludes expired lots and consumes earliest expiry fi
 });
 
 test('purchase and sale frontend services call their matching authenticated Edge routes', () => {
-  assert.match(purchasesApi, /axios\.post\('\/api\/edge\/purchases\/receive', \{ payload \}/);
-  assert.match(salesApi, /axios\.post\('\/api\/edge\/sales\/register', \{ payload \}/);
+  assert.match(purchasesApi, /api\.post\('\/edge\/purchases\/receive', \{ payload \}/);
+  assert.match(salesApi, /api\.post\('\/edge\/sales\/register', \{ payload \}/);
   assert.match(edge, /route === 'purchases\/receive'[\s\S]*?pos_compra_recibir_auth/);
   assert.match(edge, /route === 'sales\/register'[\s\S]*?pos_registrar_venta_fefo_auth/);
 });
@@ -129,7 +129,7 @@ test('purchase → FEFO sale → return uses the same original receipt-line and 
 });
 
 test('return registration is wired from the authenticated frontend to the FEFO Edge RPC', () => {
-  assert.match(returnsApi, /axios\.post\('\/api\/edge\/returns\/register'/);
+  assert.match(returnsApi, /api\.post\('\/edge\/returns\/register'/);
   assert.match(edge, /route === 'returns\/register'[\s\S]*?pos_devolucion_registrar_auth/);
   assert.match(edge, /p_comprobante_id:\s*comprobanteId/);
   assert.match(returnSql, /FUNCTION public\.pos_devolucion_registrar_auth\(integer,jsonb\)/);
