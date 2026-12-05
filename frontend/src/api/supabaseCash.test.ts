@@ -48,6 +48,17 @@ describe('adaptador de Caja Supabase: conciliación de devoluciones', () => {
     await expect(fetchSupabaseCashSummary(9)).rejects.toThrow(/resumen de caja inválido/);
   });
 
+  it('rechaza un total de devoluciones no numérico o negativo', async () => {
+    const base = {
+      cantidadVentas: 1, totalVentas: 10, efectivoEsperado: 10,
+      porMetodo: { EFECTIVO: 10, TARJETA: 0, YAPE: 0, PLIN: 0, CREDITO: 0 },
+    };
+    get.mockResolvedValueOnce({ data: { ...base, totalDevoluciones: 'NaN' } });
+    await expect(fetchSupabaseCashSummary(9)).rejects.toThrow(/resumen de caja inválido/);
+    get.mockResolvedValueOnce({ data: { ...base, totalDevoluciones: -1 } });
+    await expect(fetchSupabaseCashSummary(9)).rejects.toThrow(/resumen de caja inválido/);
+  });
+
   it('recupera movimientos de devolución como salidas y valida su integridad', async () => {
     get.mockResolvedValue({ data: [{
       id: '31', tipo: 'SALIDA', metodoPago: 'YAPE', monto: '15.50',

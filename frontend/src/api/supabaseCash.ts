@@ -17,15 +17,17 @@ export async function fetchSupabaseCashSummary(cajaId: number): Promise<Supabase
     headers: { Authorization: `Bearer ${token}` }, params: { cajaId }, timeout: 15000,
   });
   const data = response.data;
+  const totalDevoluciones = data?.totalDevoluciones == null ? 0 : Number(data.totalDevoluciones);
   const methods = ['EFECTIVO','TARJETA','YAPE','PLIN','CREDITO'] as const;
   if (!data || !Number.isFinite(Number(data.cantidadVentas)) || !Number.isFinite(Number(data.totalVentas))
-    || !Number.isFinite(Number(data.efectivoEsperado)) || !data.porMetodo
+    || !Number.isFinite(Number(data.efectivoEsperado)) || !Number.isFinite(totalDevoluciones)
+    || totalDevoluciones < 0 || !data.porMetodo
     || methods.some((method) => !Number.isFinite(Number(data.porMetodo[method])))) {
     throw new Error('Supabase devolvió un resumen de caja inválido.');
   }
   return {
     cantidadVentas: Number(data.cantidadVentas), totalVentas: Number(data.totalVentas),
-    totalDevoluciones: Number(data.totalDevoluciones || 0),
+    totalDevoluciones,
     porMetodo: Object.fromEntries(methods.map((method) => [method, Number(data.porMetodo[method])])) as SupabaseCashSummary['porMetodo'],
     efectivoEsperado: Number(data.efectivoEsperado),
   };
