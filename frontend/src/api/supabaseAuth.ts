@@ -4,6 +4,13 @@ const EDGE = '/api/edge';
 export interface SupabaseSession { access_token: string; refresh_token: string; expires_in?: number; token_type?: string; }
 export interface SupabasePosProfile { id: string; username: string; nombre: string; rol: string; sucursales: Array<{ id: string; nombre: string }>; }
 
+export class SupabaseAuthError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = 'SupabaseAuthError';
+  }
+}
+
 /**
  * Convierte los errores HTTP de Pages Functions en mensajes útiles para el usuario.
  * No expone cuerpos arbitrarios ni detalles internos del proveedor.
@@ -54,7 +61,22 @@ export async function supabaseAuthProfile(accessToken: string): Promise<Supabase
     }
     return profile;
   } catch (error) {
-    throw new Error(authErrorMessage(error, 'No se pudo cargar el perfil POS.'));
+    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+    throw new SupabaseAuthError(authErrorMessage(error, 'No se pudo cargar el perfil POS.'), status);
+  }
+}
+
+export async function supabaseAuthRestoreSession(
+  accessToken: string,
+  refreshToken?: string | null,
+): Promise<{ profile: SupabasePosProfile; refreshedSession?: SupabaseSession }> {
+  try {
+    return { profile: await supabaseAuthProfile(accessToken) };
+  } catch (error) {
+    if (!(error instanceof SupabaseAuthError) || error.status !== 401 || !refreshToken) throw error;
+    const refreshedSession = await supabaseAuthRefresh(refreshToken);
+    const profile = await supabaseAuthProfile(refreshedSession.access_token);
+    return { profile, refreshedSession };
   }
 }
 export async function supabaseAuthLogout(accessToken: string): Promise<void> {

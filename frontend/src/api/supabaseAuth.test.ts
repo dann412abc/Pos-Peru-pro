@@ -7,7 +7,7 @@ const { get, post, isAxiosError } = vi.hoisted(() => ({
 }));
 vi.mock('axios', () => ({ default: { get, post, isAxiosError } }));
 
-import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthRecover, supabaseAuthVerifyRecovery, supabaseAuthUpdatePassword } from './supabaseAuth';
+import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthRecover, supabaseAuthRestoreSession, supabaseAuthVerifyRecovery, supabaseAuthUpdatePassword } from './supabaseAuth';
 
 describe('Supabase Auth: errores de inicio de sesión y perfil POS', () => {
   beforeEach(() => {
@@ -45,6 +45,30 @@ describe('Supabase Auth: errores de inicio de sesión y perfil POS', () => {
     get.mockRejectedValue({ response: { status: 409, data: { error: 'AUTH_IDENTITY_NOT_LINKED' } } });
     await expect(supabaseAuthProfile('access-token'))
       .rejects.toThrow('La cuenta inició sesión, pero falta vincularla con un usuario POS activo y sus sucursales.');
+  });
+
+  it('renueva una sesión vencida y carga el perfil con el token nuevo', async () => {
+    get.mockRejectedValueOnce({ response: { status: 401, data: { message: 'Token vencido.' } } });
+    post.mockResolvedValue({ data: { access_token: 'access-new', refresh_token: 'refresh-rotated', expires_in: 3600 } });
+    get.mockResolvedValueOnce({ data: { profile: { id: 'u1', username: 'admin', nombre: 'Admin', rol: 'ADMIN', sucursales: [{ id: '1', nombre: 'Principal' }] } } });
+
+    const restored = await supabaseAuthRestoreSession('access-expired', 'refresh-old');
+
+    expect(post).toHaveBeenCalledWith('/api/edge/auth/refresh', { refresh_token: 'refresh-old' }, { timeout: 15000 });
+    expect(get).toHaveBeenLastCalledWith('/api/edge/auth/profile', {
+      headers: { Authorization: 'Bearer access-new' }, timeout: 15000,
+    });
+    expect(restored.refreshedSession?.refresh_token).toBe('refresh-rotated');
+    expect(restored.profile.id).toBe('u1');
+  });
+
+  it('no rota el refresh token cuando el access token todavía es válido', async () => {
+    get.mockResolvedValue({ data: { profile: { id: 'u1', username: 'admin', nombre: 'Admin', rol: 'ADMIN', sucursales: [{ id: '1', nombre: 'Principal' }] } } });
+
+    const restored = await supabaseAuthRestoreSession('access-valid', 'refresh-current');
+
+    expect(post).not.toHaveBeenCalled();
+    expect(restored.refreshedSession).toBeUndefined();
   });
 });
 
