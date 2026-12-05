@@ -1,6 +1,6 @@
 {
   "name": "mi-carrito-pos-backend",
-  "version": "1.44.78",
+  "version": "1.44.79",
   "description": "Mi Carrito POS - Sistema de facturación electrónica POS para Perú (backend NestJS)",
   "author": "Mi Carrito POS",
   "private": true,
