@@ -19,7 +19,7 @@ test('return register endpoint validates ids, quantities, payment methods and du
 });
 
 test('Supabase return client keeps authenticated session and validates committed result',()=>{
-  for (const marker of ['registerSupabaseReturn','/api/edge/returns/register','headers: authHeaders()','result.totalDevolucion','result.creditoRevertido','result.montoReembolsado']) assert.ok(client.includes(marker));
+  for (const marker of ['registerSupabaseReturn','/edge/returns/register','headers: authHeaders()','result.totalDevolucion','result.creditoRevertido','result.montoReembolsado']) assert.ok(client.includes(marker));
 });
 
 test('preflight remains read-only and distinct from commit',()=>{
