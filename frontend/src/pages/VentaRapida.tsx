@@ -9,6 +9,7 @@ import { fetchCurrentSupabaseCatalog, mapSupabaseProductRows, mapSupabaseCustome
 import { listarCajasAbiertasComprasSupabase } from '../api/supabasePurchases';
 import { crearVentaSupabase, consultarEstadoVentaSupabase, consultarDetalleComprobanteSupabase, guardarIntentoVentaPendienteSupabase, limpiarClaveVentaSupabase, obtenerClaveVentaSupabase, obtenerIntentoVentaPendienteSupabase } from '../api/supabaseSales';
 import { esProductoActivo } from '../utils/catalogo';
+import { cantidadUnidadesTicket, cargarTableroTicketsVenta, crearIdTicketVenta, guardarTableroTicketsVenta, type BorradorTicketVenta } from '../utils/ticketsVenta';
 import { mapComprobante } from '../utils/ventaMapper';
 import { calcularTotales, formatearMoneda, validarDNI, validarRUC, serieSegunTipo, etiquetaTipoIgv } from '../utils/igv';
 import type { Producto, Cliente, LineaVenta, TipoComprobante, MetodoPago, PagoLinea, Venta, ConfigEmpresa } from '../types';
@@ -54,6 +55,9 @@ export default function VentaRapida() {
   const [cliente, setCliente] = useState<Cliente>(CONSUMIDOR_FINAL);
   const [buscarCliente, setBuscarCliente] = useState('');
   const [resultadosCliente, setResultadosCliente] = useState<Cliente[]>([]);
+  const [verificadorAbierto, setVerificadorAbierto] = useState(false);
+  const [busquedaVerificador, setBusquedaVerificador] = useState('');
+  const [productoVerificador, setProductoVerificador] = useState<Producto | null>(null);
   const [tipoComprobante, setTipoComprobante] = useState<TipoComprobante>('03');
   const [pagos, setPagos] = useState<PagoLinea[]>([{ metodo: 'EFECTIVO', monto: 0, montoRecibido: 0, vuelto: 0 }]);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => sumarDiasFecha(fechaLimaHoy(), 30));
@@ -63,6 +67,14 @@ export default function VentaRapida() {
   const [procesando, setProcesando] = useState(false);
   const [recuperacionPendiente, setRecuperacionPendiente] = useState<{ storageKey: string; mensaje: string; comprobanteId?: number } | null>(null);
   const [verificandoRecuperacion, setVerificandoRecuperacion] = useState(false);
+  const ticketScope = `${usuario?.id || 'usuario'}:${Number(usuario?.sucursalId || 0)}`;
+  const [ticketsGuardados, setTicketsGuardados] = useState<BorradorTicketVenta[]>([]);
+  const [ticketActivoId, setTicketActivoId] = useState(() => crearIdTicketVenta());
+  const [numeroTicketActual, setNumeroTicketActual] = useState(1);
+  const [siguienteNumeroTicket, setSiguienteNumeroTicket] = useState(2);
+  const [ticketsListos, setTicketsListos] = useState(false);
+  const [errorTickets, setErrorTickets] = useState('');
+  const ticketScopeCargado = useRef('');
   const recuperacionEnCurso = useRef(false);
   const [productoParaVariante, setProductoParaVariante] = useState<Producto | null>(null);
   const [variantesDisponibles, setVariantesDisponibles] = useState<any[]>([]);
@@ -124,7 +136,7 @@ export default function VentaRapida() {
           id: Number(cajaResp.data.id), fechaApertura: String(cajaResp.data.fechaApertura || new Date().toISOString()),
           saldoInicial: Number(cajaResp.data.saldoInicial || 0), estado: 'Abierta' as const,
           usuarioId: String(usuario?.id || ''), sucursalId: String(sucursalId),
-        } : mapCaja(cajaResp.data)) : null;
+        } : { id: Number(cajaResp.data.id), fechaApertura: String(cajaResp.data.fechaApertura || new Date().toISOString()), saldoInicial: Number(cajaResp.data.saldoInicial || 0), estado: 'Abierta' as const, usuarioId: String(usuario?.id || ''), sucursalId: String(sucursalId) }) : null;
         if (cajaMapeada) await db.cash_register.put(cajaMapeada);
         setCajaAbierta(!!cajaMapeada && cajaMapeada.estado === 'Abierta');
       } catch (error) {
@@ -165,7 +177,7 @@ export default function VentaRapida() {
         enCola: false,
       };
       const existente = await db.ventas.where('idempotencyKey').equals(intento.idempotencyKey).first();
-      if (existente?.id) await db.ventas.update(existente.id, ventaRecuperada);
+      if (existente?.id) await db.ventas.put({ ...ventaRecuperada, id: existente.id });
       else await db.ventas.add(ventaRecuperada);
       limpiarClaveVentaSupabase(storageKey);
       setRecuperacionPendiente(null);
@@ -201,6 +213,118 @@ export default function VentaRapida() {
     });
   }, [productos, busqueda, categoriaFiltro]);
 
+  useEffect(() => {
+    setTicketsListos(false);
+    ticketScopeCargado.current = '';
+    setLineas([]);
+    setCliente(CONSUMIDOR_FINAL);
+    setTipoComprobante('03');
+    setPagos([{ metodo: 'EFECTIVO', monto: 0, montoRecibido: 0, vuelto: 0 }]);
+    setFechaVencimiento(sumarDiasFecha(fechaLimaHoy(), 30));
+    setMotivoDescuento('');
+    setBuscarCliente('');
+    setResultadosCliente([]);
+    setTicketsGuardados([]);
+    try {
+      const tablero = cargarTableroTicketsVenta(ticketScope);
+      const borradorActivo = tablero?.tickets.find((ticket) => ticket.id === tablero.ticketActivoId);
+      if (tablero && borradorActivo) {
+        setTicketActivoId(borradorActivo.id);
+        setNumeroTicketActual(borradorActivo.numero);
+        setSiguienteNumeroTicket(Math.max(tablero.siguienteNumero, borradorActivo.numero + 1));
+        setTicketsGuardados(tablero.tickets.filter((ticket) => ticket.id !== borradorActivo.id));
+        setLineas(borradorActivo.lineas);
+        setCliente(borradorActivo.cliente);
+        setTipoComprobante(borradorActivo.tipoComprobante);
+        setPagos(borradorActivo.pagos);
+        setFechaVencimiento(borradorActivo.fechaVencimiento);
+        setMotivoDescuento(borradorActivo.motivoDescuento);
+      } else {
+        setTicketsGuardados([]);
+        setTicketActivoId(crearIdTicketVenta());
+        setNumeroTicketActual(1);
+        setSiguienteNumeroTicket(2);
+        setLineas([]);
+        setCliente(CONSUMIDOR_FINAL);
+        setTipoComprobante('03');
+        setPagos([{ metodo: 'EFECTIVO', monto: 0, montoRecibido: 0, vuelto: 0 }]);
+        setFechaVencimiento(sumarDiasFecha(fechaLimaHoy(), 30));
+        setMotivoDescuento('');
+      }
+      setErrorTickets('');
+      ticketScopeCargado.current = ticketScope;
+      setTicketsListos(true);
+    } catch (error) {
+      setErrorTickets(error instanceof Error ? error.message : 'No se pudieron leer los tickets guardados.');
+    }
+  }, [ticketScope]);
+
+  useEffect(() => {
+    if (!ticketsListos || ticketScopeCargado.current !== ticketScope) return;
+    const activo: BorradorTicketVenta = {
+      id: ticketActivoId, numero: numeroTicketActual,
+      lineas: lineas.map((linea) => ({ ...linea })), cliente: { ...cliente },
+      tipoComprobante, pagos: pagos.map((pago) => ({ ...pago })), fechaVencimiento, motivoDescuento,
+    };
+    try {
+      guardarTableroTicketsVenta(ticketScope, {
+        ticketActivoId, numeroActual: numeroTicketActual, siguienteNumero: siguienteNumeroTicket,
+        tickets: [...ticketsGuardados.filter((ticket) => ticket.id !== ticketActivoId), activo],
+      });
+      setErrorTickets('');
+    } catch (error) {
+      setErrorTickets(error instanceof Error ? error.message : 'No se pudo guardar el ticket actual.');
+    }
+  }, [ticketsListos, ticketScope, ticketActivoId, numeroTicketActual, siguienteNumeroTicket, ticketsGuardados, lineas, cliente, tipoComprobante, pagos, fechaVencimiento, motivoDescuento]);
+
+  function cambiarTicket(destino?: BorradorTicketVenta) {
+    if (procesando || cobroEnCurso.current || verificandoRecuperacion || recuperacionPendiente) {
+      toast.error('Verifique o termine el cobro pendiente antes de cambiar de ticket.');
+      return;
+    }
+    if (!ticketsListos || ticketScopeCargado.current !== ticketScope) {
+      toast.error('Espere a que se carguen los tickets de esta sucursal.');
+      return;
+    }
+    const activo: BorradorTicketVenta = {
+      id: ticketActivoId, numero: numeroTicketActual,
+      lineas: lineas.map((linea) => ({ ...linea })), cliente: { ...cliente },
+      tipoComprobante, pagos: pagos.map((pago) => ({ ...pago })), fechaVencimiento, motivoDescuento,
+    };
+    const hayDatos = activo.lineas.length > 0 || activo.cliente.numero !== CONSUMIDOR_FINAL.numero || activo.tipoComprobante !== '03' || activo.motivoDescuento.trim() !== '' || activo.pagos.some((pago) => pago.monto > 0 || (pago.montoRecibido || 0) > 0);
+    const nuevosGuardados = ticketsGuardados.filter((ticket) => ticket.id !== ticketActivoId && ticket.id !== destino?.id);
+    if (hayDatos && !destino) nuevosGuardados.push(activo);
+    if (hayDatos && destino) nuevosGuardados.push(activo);
+    const nuevoId = destino?.id || crearIdTicketVenta();
+    const nuevoNumero = destino?.numero || siguienteNumeroTicket;
+    const nuevoSiguiente = destino ? siguienteNumeroTicket : siguienteNumeroTicket + 1;
+    const paraGuardar: BorradorTicketVenta[] = destino
+      ? [...nuevosGuardados, destino]
+      : [...nuevosGuardados, { ...activo, id: nuevoId, numero: nuevoNumero, lineas: [], cliente: CONSUMIDOR_FINAL, tipoComprobante: '03' as TipoComprobante, pagos: [{ metodo: 'EFECTIVO' as MetodoPago, monto: 0, montoRecibido: 0, vuelto: 0 }], fechaVencimiento: sumarDiasFecha(fechaLimaHoy(), 30), motivoDescuento: '' }];
+    try {
+      guardarTableroTicketsVenta(ticketScope, { ticketActivoId: nuevoId, numeroActual: nuevoNumero, siguienteNumero: nuevoSiguiente, tickets: paraGuardar });
+    } catch (error) {
+      const mensaje = error instanceof Error ? error.message : 'No se pudo guardar el ticket actual.';
+      setErrorTickets(mensaje);
+      toast.error(mensaje);
+      return;
+    }
+    setTicketsGuardados(nuevosGuardados);
+    setTicketActivoId(nuevoId);
+    setNumeroTicketActual(nuevoNumero);
+    setSiguienteNumeroTicket(nuevoSiguiente);
+    const restaurar = destino || paraGuardar.find((ticket) => ticket.id === nuevoId)!;
+    setLineas(restaurar.lineas.map((linea) => ({ ...linea })));
+    setCliente({ ...restaurar.cliente });
+    setTipoComprobante(restaurar.tipoComprobante);
+    setPagos(restaurar.pagos.map((pago) => ({ ...pago })));
+    setFechaVencimiento(restaurar.fechaVencimiento);
+    setMotivoDescuento(restaurar.motivoDescuento);
+    setBuscarCliente('');
+    setResultadosCliente([]);
+    setErrorTickets('');
+  }
+
   const totales = useMemo(() => calcularTotales(lineas), [lineas]);
   const tieneDescuento=lineas.some((linea)=>Number(linea.descuento||0)>0);
   useEffect(()=>{if(!tieneDescuento)setMotivoDescuento('');},[tieneDescuento]);
@@ -214,6 +338,7 @@ export default function VentaRapida() {
 
   // --- Carrito y selección de presentaciones ---
   function agregarLineaBase(p: Producto) {
+    if (!ticketsListos || ticketScopeCargado.current !== ticketScope) return;
     setLineas((prev) => {
       const existente = prev.findIndex((l) => !l.varianteId && l.codigo === p.codigo);
       if (existente >= 0) {
@@ -229,6 +354,7 @@ export default function VentaRapida() {
   }
 
   function agregarLineaVariante(p: Producto, v: any) {
+    if (!ticketsListos || ticketScopeCargado.current !== ticketScope) return;
     const varianteId = Number(v.id ?? v.varianteId);
     const codigo = String(v.codigo || v.codigoBarras || `VAR-${varianteId}`);
     const nombreVariante = String(v.nombre || v.varianteNombre || 'Variante');
@@ -249,6 +375,24 @@ export default function VentaRapida() {
     setProductoParaVariante(null);
     setVariantesDisponibles([]);
   }
+
+  function buscarProductoVerificado(valor: string) {
+    const consulta = valor.trim().toLocaleLowerCase('es-PE');
+    setBusquedaVerificador(valor);
+    if (!consulta) { setProductoVerificador(null); return; }
+    const exacto = productos.find((producto) =>
+      String(producto.codigo || '').toLocaleLowerCase('es-PE') === consulta ||
+      String(producto.codigoBarras || '').toLocaleLowerCase('es-PE') === consulta);
+    setProductoVerificador(exacto || null);
+  }
+
+  const resultadosVerificador = productos
+    .filter((producto) => esProductoActivo(producto))
+    .filter((producto) => {
+      const consulta = busquedaVerificador.trim().toLocaleLowerCase('es-PE');
+      return !consulta || `${producto.nombre} ${producto.codigo} ${producto.codigoBarras || ''}`.toLocaleLowerCase('es-PE').includes(consulta);
+    })
+    .slice(0, 8);
 
   async function agregarProducto(p: Producto) {
     if (ES_MODO_DEMO || !p.id || !p.tieneVariantes) { agregarLineaBase(p); return; }
@@ -407,6 +551,7 @@ export default function VentaRapida() {
 
   // --- Cobrar ---
   async function cobrar() {
+    if (!ticketsListos || ticketScopeCargado.current !== ticketScope) { toast.error('Espere a que se carguen los tickets de esta sucursal.'); return; }
     if (recuperacionPendiente) { toast.error('Primero verifique el cobro pendiente antes de iniciar otra venta.'); return; }
     if (!ES_MODO_DEMO && import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && usuario?.id) {
       const storageKey = `${usuario.id}:${Number(usuario.sucursalId)}`;
@@ -547,7 +692,7 @@ export default function VentaRapida() {
           const payloadSupabase = {
             sucursalId,
             clienteId: clienteIdVenta,
-            tipo: tipoComprobante as '01' | '03',
+            tipo: tipoComprobante as '01' | '03' | 'NV',
             pagos: pagosVenta,
             ...(pagoCredito ? { fechaVencimiento } : {}),
             ...(tieneDescuento ? { motivoDescuento: motivoDescuento.trim() } : {}),
@@ -622,6 +767,10 @@ export default function VentaRapida() {
       setFechaVencimiento(sumarDiasFecha(fechaLimaHoy(), 30));
       setCliente(CONSUMIDOR_FINAL);
       setTipoComprobante('03');
+      const ticketNuevoId = crearIdTicketVenta();
+      setTicketActivoId(ticketNuevoId);
+      setNumeroTicketActual(siguienteNumeroTicket);
+      setSiguienteNumeroTicket((numero) => numero + 1);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Error al registrar la venta');
     } finally {
@@ -649,7 +798,7 @@ export default function VentaRapida() {
       {/* Columna izquierda: buscador + grid de productos */}
       <div className="lg:col-span-2 space-y-4">
         <div className="card p-4">
-          <BarcodeScanner onScan={escanearProducto} />
+          <div className="flex items-center gap-2"><BarcodeScanner onScan={escanearProducto} /><button type="button" className="btn-secundario whitespace-nowrap" onClick={() => { setBusquedaVerificador(''); setProductoVerificador(null); setVerificadorAbierto(true); }}>Verificar precio</button></div>
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -699,9 +848,20 @@ export default function VentaRapida() {
       <div className="card p-4 flex flex-col max-h-[calc(100vh-120px)] sticky top-20">
         <div className="flex items-center gap-2 mb-3 pb-3 border-b border-gray-100">
           <ShoppingCart size={18} className="text-primario-600" />
-          <h3 className="font-bold text-primario-700">Carrito</h3>
-          <span className="ml-auto badge bg-ambar-100 text-ambar-700">{lineas.length} items</span>
+          <div className="min-w-0">
+            <h3 className="font-bold text-primario-700">Ticket #{numeroTicketActual}</h3>
+            <span className="text-[11px] text-gray-500">{cantidadUnidadesTicket({ lineas })} unidades · {lineas.length} líneas</span>
+          </div>
+          <button type="button" onClick={() => cambiarTicket()} disabled={!ticketsListos || procesando || verificandoRecuperacion || !!recuperacionPendiente} className="ml-auto btn-secundario text-xs py-1.5 px-2 whitespace-nowrap disabled:opacity-50" aria-label="Guardar el carrito actual y crear un nuevo ticket">
+            <Plus size={13} className="inline mr-1" />Nuevo ticket
+          </button>
         </div>
+        {errorTickets && <div role="alert" className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">{errorTickets}</div>}
+        {ticketsGuardados.length > 0 && <div className="mb-3 flex flex-wrap gap-1.5" aria-label="Tickets guardados">
+          {ticketsGuardados.map((ticket) => <button key={ticket.id} type="button" onClick={() => cambiarTicket(ticket)} disabled={!ticketsListos || procesando || verificandoRecuperacion || !!recuperacionPendiente} className="rounded-lg border border-ambar-300 bg-ambar-50 px-2 py-1 text-xs text-ambar-800 hover:bg-ambar-100 disabled:opacity-50">
+            Ticket #{ticket.numero} · {cantidadUnidadesTicket(ticket)} unid.
+          </button>)}
+        </div>}
 
         {/* Selector de cliente */}
         <div className="mb-3">
@@ -751,6 +911,7 @@ export default function VentaRapida() {
           <select className="input text-sm" value={tipoComprobante} onChange={(e) => setTipoComprobante(e.target.value as TipoComprobante)}>
             <option value="03">Boleta (B001)</option>
             <option value="01">Factura (F001)</option>
+            <option value="NV">Nota de venta (N001)</option>
           </select>
         </div>
 
@@ -885,7 +1046,7 @@ export default function VentaRapida() {
 
         <button
           onClick={cobrar}
-          disabled={procesando || lineas.length === 0 || !!recuperacionPendiente}
+          disabled={!ticketsListos || procesando || lineas.length === 0 || !!recuperacionPendiente}
           className="w-full py-3 rounded-xl text-white font-bold text-lg bg-primario-600 hover:bg-primario-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
           style={{ backgroundColor: '#1B4B6F' }}
         >
@@ -895,6 +1056,34 @@ export default function VentaRapida() {
           <div className="text-xs text-red-600 text-center mt-2 font-medium">Atención: la caja está cerrada</div>
         )}
       </div>
+
+      {verificadorAbierto && (
+        <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="verificador-precios-titulo">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-hidden">
+            <div className="p-4 border-b flex items-center justify-between gap-3">
+              <div><h3 id="verificador-precios-titulo" className="font-bold text-lg text-gray-800">Verificador de precios</h3><p className="text-sm text-gray-500">Consulta el precio y stock sin modificar el ticket.</p></div>
+              <button type="button" onClick={() => setVerificadorAbierto(false)} className="text-gray-500 px-3 py-1" aria-label="Cerrar verificador">✕</button>
+            </div>
+            <div className="p-4 space-y-3">
+              <BarcodeScanner inputId="verificador-barcode-wedge" cameraClassName="fixed bottom-4 right-4 z-[110] w-64 rounded-xl border bg-black shadow-xl" onScan={buscarProductoVerificado} />
+              <input autoFocus className="input" value={busquedaVerificador} onChange={(event) => { setBusquedaVerificador(event.target.value); setProductoVerificador(null); }} placeholder="Buscar por nombre o código..." aria-label="Buscar producto para verificar precio" />
+              {productoVerificador ? (
+                <div className="rounded-xl border border-primario-200 bg-primario-50 p-4 space-y-1">
+                  <div className="font-semibold text-gray-900">{productoVerificador.nombre}</div>
+                  <div className="text-xs text-gray-500">Código: {productoVerificador.codigo}{productoVerificador.codigoBarras ? ` · Barras: ${productoVerificador.codigoBarras}` : ''}</div>
+                  <div className="flex items-center justify-between pt-2"><span className="text-2xl font-bold text-primario-700">{formatearMoneda(productoVerificador.precio)}</span><span className={`badge ${productoVerificador.stock <= productoVerificador.stockMinimo ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>Stock: {productoVerificador.stock} {productoVerificador.unidad}</span></div>
+                  <button type="button" className="btn-primario w-full mt-3" disabled={!ticketsListos} onClick={() => { void agregarProducto(productoVerificador); setVerificadorAbierto(false); }}>Agregar a la venta</button>
+                </div>
+              ) : (
+                <div className="max-h-64 overflow-y-auto space-y-1">
+                  {resultadosVerificador.map((producto) => <button type="button" key={producto.id || producto.codigo} className="w-full rounded-lg border px-3 py-2 text-left hover:bg-gray-50" onClick={() => { setProductoVerificador(producto); setBusquedaVerificador(producto.codigo); }}><span className="block font-medium">{producto.nombre}</span><span className="text-xs text-gray-500">{producto.codigo} · {formatearMoneda(producto.precio)} · Stock {producto.stock}</span></button>)}
+                  {busquedaVerificador.trim() && resultadosVerificador.length === 0 && <p className="py-4 text-center text-sm text-gray-500">No se encontró el producto.</p>}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {productoParaVariante && (
         <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">

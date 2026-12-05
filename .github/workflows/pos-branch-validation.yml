@@ -1,0 +1,126 @@
+name: POS branch validation
+
+on:
+  push:
+    branches:
+      - work/returns-register-1.44.79
+    paths:
+      - "frontend/**"
+      - "supabase/migrations-preview/**"
+      - "supabase/tests/**"
+      - "docs/**"
+      - "backend/**"
+      - ".github/workflows/pos-branch-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pos-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-and-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout working branch
+        uses: actions/checkout@v6
+        with:
+          ref: work/returns-register-1.44.79
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      - name: Install frontend dependencies from lockfile
+        working-directory: frontend
+        run: npm ci
+      - name: Verify dependency security audit
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+      - name: Validate cash register contracts
+        working-directory: frontend
+        run: npm run test:cash-contract
+      - name: Validate returns, refunds and cash integration
+        working-directory: frontend
+        run: npm run test:returns-contract
+      - name: Validate return replay branch authorization
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050003_returns_replay_branch_scope.test.mjs
+      - name: Validate purchase receipt contracts
+        working-directory: frontend
+        run: npm run test:purchases-contract
+      - name: Validate purchase to sale FEFO flow
+        working-directory: frontend
+        run: npm run test:purchase-sales-flow
+      - name: Validate sale idempotency branch authorization
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050001_sales_idempotency_branch_scope.test.mjs
+      - name: Validate authenticated inventory transfer history
+        working-directory: frontend
+        run: node --test tests/api/edge/inventory-transfer-history-contract.test.mjs ../supabase/migrations-preview/202611090013_inventory_transfer_history_auth.test.mjs
+      - name: Validate authenticated inventory adjustments, waste and counts
+        working-directory: frontend
+        run: cd .. && node --test frontend/tests/api/edge/inventory-adjustment.test.mjs frontend/tests/api/edge/inventory-transfers.test.mjs supabase/migrations-preview/202611090007_inventory_adjustments_lots_auth.test.mjs supabase/migrations-preview/202611090009_inventory_waste_auth.test.mjs supabase/migrations-preview/202611090010_inventory_count_auth.test.mjs supabase/migrations-preview/202611090011_inventory_count_stock_lock.test.mjs
+      - name: Validate ADMIN-only inventory transfers
+        working-directory: frontend
+        run: node --test ../supabase/migrations-preview/202612050002_inventory_transfer_admin_only.test.mjs ../supabase/migrations-preview/202611090008_inventory_transfers_auth.test.mjs
+      - name: Validate purchase staging harness safety
+        working-directory: frontend
+        run: node --test ../supabase/tests/purchase-staging-harness.test.mjs ../supabase/tests/purchase-receipt-staging.integration.test.mjs
+      - name: Validate sales staging harness safety and purchase-to-sale flow
+        working-directory: frontend
+        run: node --test ../supabase/tests/sales-staging-harness.test.mjs ../supabase/tests/sales-transaction-staging.integration.test.mjs
+      - name: Validate returns staging harness safety
+        working-directory: frontend
+        run: node --test ../supabase/tests/returns-staging-harness.test.mjs ../supabase/tests/returns-transaction-staging.integration.test.mjs
+      - name: Validate end-to-end purchase, sale, cash and return contract
+        working-directory: frontend
+        run: node --test ../supabase/tests/pos-end-to-end-staging.contract.test.mjs ../supabase/tests/pos-end-to-end-transaction-staging.integration.test.mjs
+      - name: Validate returns to cash UI integration
+        working-directory: frontend
+        run: node --test tests/api/edge/returns-cash-ui-integration-contract.test.mjs
+      - name: Validate Supabase dashboard read contract
+        working-directory: frontend
+        run: node --test tests/api/edge/dashboard-contract.test.mjs ../supabase/migrations-preview/202612030001_dashboard_read_auth.test.mjs ../supabase/migrations-preview/202612040001_dashboard_include_nota_venta.test.mjs
+      - name: Run focused Edge routing smoke tests
+        working-directory: frontend
+        run: npm run test:edge-smoke
+      - name: Validate Cloudflare Pages health endpoint
+        working-directory: frontend
+        run: node --test tests/api/health.test.js
+      - name: Test Supabase returns API adapter
+        working-directory: frontend
+        run: npx vitest run src/api/supabaseReturns.test.ts
+      - name: Test Supabase cash reconciliation adapter
+        working-directory: frontend
+        run: npx vitest run src/api/supabaseCash.test.ts
+      - name: Validate cash register UI integration contract
+        working-directory: frontend
+        run: node --test tests/contracts/cash-ui-integration-contract.test.mjs
+      - name: Validate POS Supabase catalog UI contract
+        working-directory: frontend
+        run: node --test tests/contracts/pos-supabase-catalog-ui-contract.test.mjs
+      - name: Validate independent sidebar and workspace scrolling
+        working-directory: frontend
+        run: node --test tests/contracts/sidebar-scroll-layout-contract.test.mjs
+      - name: Run complete frontend unit test suite
+        working-directory: frontend
+        run: npm test
+      - name: Type-check and build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Install backend dependencies from lockfile
+        working-directory: backend
+        run: npm ci
+      - name: Type-check and build backend
+        working-directory: backend
+        run: npm run build
+      - name: Run backend unit tests
+        working-directory: backend
+        run: npm test -- --runInBand

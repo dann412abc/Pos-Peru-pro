@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { isSupabaseAuthEnabled } from './authMode';
 
 // Cliente Axios centralizado con interceptor JWT y refresh automático de token.
 // La URL base se lee de VITE_API_URL (ver .env.example).
@@ -7,7 +8,8 @@ import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axio
 const BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '/api');
 // La demo debe habilitarse de forma explícita; producción nunca cae a datos demo por defecto.
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
-const SUPABASE_AUTH = import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+const CURRENT_HOSTNAME = typeof window !== 'undefined' ? window.location.hostname : '';
+const SUPABASE_AUTH = isSupabaseAuthEnabled(import.meta.env.VITE_AUTH_PROVIDER, CURRENT_HOSTNAME);
 
 const TOKEN_KEY = 'micarrito_access_token';
 const REFRESH_KEY = 'micarrito_refresh_token';
