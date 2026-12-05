@@ -53,10 +53,10 @@ test('todos los arneses transaccionales se fijan a Staging y bloquean el ref de 
   assert.match(stagingGuard, /tmbhvgwopbfbfnokwfve/);
 });
 
-test('el flujo integral solo abre una caja temporal con opt-in adicional y la revierte', () => {
+test('el flujo integral reutiliza caja abierta o crea una temporal con opt-in y la revierte', () => {
   assert.match(e2e, /POS_E2E_ALLOW_TEMP_CASH === 'YES'/);
-  assert.match(e2e, /pos_caja_abrir_auth\(\$1::integer,\$2::numeric\)/);
-  assert.match(e2e, /assert\.equal\(openedCash\.estado, 'ABIERTA'\)/);
+  assert.match(e2e, /u\.supabase_auth_user_id=\$1[\s\S]*c\.estado='ABIERTA'/);
+  assert.match(e2e, /if \(activeCash\.rowCount === 0\)[\s\S]*pos_caja_abrir_auth/);
   assert.match(e2e, /await client\.query\('ROLLBACK'\)/);
 });
 
@@ -82,3 +82,4 @@ test('la concurrencia con commit requiere autorización adicional y devoluciones
   assert.match(sales, /POS_SALES_ALLOW_COMMIT_TESTS === 'YES'/);
   assert.doesNotMatch(returns, /await client\.query\('COMMIT'\)/);
 });
+

@@ -81,15 +81,28 @@ test('flujo transaccional compra → venta → caja → devolución → inventar
   await client.connect();
   try {
     await begin(client, fixture.authUserId);
-    const cashOpeningBalance = Number(s.cashOpeningBalance ?? 0);
-    assert.ok(Number.isFinite(cashOpeningBalance) && cashOpeningBalance >= 0, 'cashOpeningBalance must be a non-negative number');
-    await authenticated(client);
-    const openedCash = (await client.query(
-      'SELECT public.pos_caja_abrir_auth($1::integer,$2::numeric) AS result',
-      [s.sucursalId, cashOpeningBalance]
-    )).rows[0].result;
-    assert.equal(openedCash.estado, 'ABIERTA');
-    assert.ok(openedCash.id, 'temporary cash register must be created inside the transaction');
+    await privileged(client);
+    const activeCash = await client.query(
+      `SELECT c.id FROM public.caja c
+       JOIN public.usuario u ON u.id=c.usuario_id
+       WHERE u.supabase_auth_user_id=$1 AND u.activo=true
+         AND c.sucursal_id=$2 AND c.estado='ABIERTA'
+       ORDER BY c.id DESC LIMIT 2 FOR UPDATE OF c`,
+      [fixture.authUserId, s.sucursalId]
+    );
+    assert.ok(activeCash.rowCount <= 1, 'fixture user must have at most one open cash register at the test branch');
+    if (activeCash.rowCount === 0) {
+      const cashOpeningBalance = Number(s.cashOpeningBalance ?? 0);
+      assert.ok(Number.isFinite(cashOpeningBalance) && cashOpeningBalance >= 0,
+        'cashOpeningBalance must be a non-negative number');
+      await authenticated(client);
+      const openedCash = (await client.query(
+        'SELECT public.pos_caja_abrir_auth($1::integer,$2::numeric) AS result',
+        [s.sucursalId, cashOpeningBalance]
+      )).rows[0].result;
+      assert.equal(openedCash.estado, 'ABIERTA');
+      assert.ok(openedCash.id, 'temporary cash register must be created inside the transaction');
+    }
     await privileged(client);
     const before = await snapshot(client, s);
 
@@ -184,3 +197,4 @@ test('flujo transaccional compra → venta → caja → devolución → inventar
 test('sin confirmación explícita y fixture el runner no se conecta a la base', { skip: enabled }, () => {
   assert.equal(enabled, false);
 });
+

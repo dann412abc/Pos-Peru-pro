@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, setTokens, clearTokens, getAccessToken, ES_MODO_DEMO } from '../api/client';
+import { api, setTokens, clearTokens, getAccessToken, ES_MODO_DEMO, ES_SUPABASE_AUTH } from '../api/client';
 import { db, seedSiVacio } from '../db';
 import type { Usuario, Rol } from '../types';
 import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthLogout } from '../api/supabaseAuth';
@@ -47,7 +47,7 @@ const USUARIO_KEY = 'micarrito_usuario';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [loading, setLoading] = useState(true);
-  const AUTH_SUPABASE = import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+  const AUTH_SUPABASE = ES_SUPABASE_AUTH;
 
   useEffect(() => {
     // Restaurar sesión desde localStorage
@@ -179,3 +179,4 @@ export function useAuth(): AuthContextValue {
 }
 
 export { db };
+
