@@ -8,7 +8,9 @@ import { assertStagingDatabaseTarget } from './staging-project-guard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = process.env.POS_E2E_FIXTURE;
-const enabled = process.env.POS_E2E_STAGING_CONFIRM === 'YES' && Boolean(fixturePath);
+const enabled = process.env.POS_E2E_STAGING_CONFIRM === 'YES'
+  && process.env.POS_E2E_ALLOW_TEMP_CASH === 'YES'
+  && Boolean(fixturePath);
 const require = createRequire(resolve(here, '../../backend/package.json'));
 let Client;
 let fixture;
@@ -79,6 +81,15 @@ test('flujo transaccional compra → venta → caja → devolución → inventar
   await client.connect();
   try {
     await begin(client, fixture.authUserId);
+    const cashOpeningBalance = Number(s.cashOpeningBalance ?? 0);
+    assert.ok(Number.isFinite(cashOpeningBalance) && cashOpeningBalance >= 0, 'cashOpeningBalance must be a non-negative number');
+    await authenticated(client);
+    const openedCash = (await client.query(
+      'SELECT public.pos_caja_abrir_auth($1::integer,$2::numeric) AS result',
+      [s.sucursalId, cashOpeningBalance]
+    )).rows[0].result;
+    assert.equal(openedCash.estado, 'ABIERTA');
+    assert.ok(openedCash.id, 'temporary cash register must be created inside the transaction');
     await privileged(client);
     const before = await snapshot(client, s);
 

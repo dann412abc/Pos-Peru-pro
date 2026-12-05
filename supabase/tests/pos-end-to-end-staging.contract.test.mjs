@@ -53,6 +53,13 @@ test('todos los arneses transaccionales se fijan a Staging y bloquean el ref de 
   assert.match(stagingGuard, /tmbhvgwopbfbfnokwfve/);
 });
 
+test('el flujo integral solo abre una caja temporal con opt-in adicional y la revierte', () => {
+  assert.match(e2e, /POS_E2E_ALLOW_TEMP_CASH === 'YES'/);
+  assert.match(e2e, /pos_caja_abrir_auth\(\$1::integer,\$2::numeric\)/);
+  assert.match(e2e, /assert\.equal\(openedCash\.estado, 'ABIERTA'\)/);
+  assert.match(e2e, /await client\.query\('ROLLBACK'\)/);
+});
+
 test('el flujo integral exige stock final y lote FEFO exactos en el fixture', () => {
   assert.match(e2e, /scenario\.expected\.finalStock is required/);
   assert.match(e2e, /scenario\.expected\.restoredLotCode is required/);
