@@ -4,8 +4,7 @@ const { get, session } = vi.hoisted(() => ({
   get: vi.fn(),
   session: { token: 'valid-supabase-jwt' as string | null },
 }));
-vi.mock('axios', () => ({ default: { get } }));
-vi.mock('./client', () => ({ getAccessToken: () => session.token }));
+vi.mock('./client', () => ({ api: { get }, getAccessToken: () => session.token }));
 
 import { fetchSupabaseDashboard } from './supabaseDashboard';
 
@@ -41,14 +40,11 @@ describe('adaptador de Dashboard Supabase', () => {
     session.token = 'valid-supabase-jwt';
   });
 
-  it('consulta la ruta Edge autenticada y normaliza métricas válidas', async () => {
+  it('consulta con el cliente autenticado compartido y normaliza métricas válidas', async () => {
     get.mockResolvedValue({ data: validDashboard() });
     const dashboard = await fetchSupabaseDashboard();
 
-    expect(get).toHaveBeenCalledWith('/api/edge/dashboard', {
-      headers: { Authorization: 'Bearer valid-supabase-jwt' },
-      timeout: 20000,
-    });
+    expect(get).toHaveBeenCalledWith('/edge/dashboard', { timeout: 20000 });
     expect(dashboard.ventas.ventasHoy).toBe(150.5);
     expect(dashboard.ventas.operacionesMes).toBe(18);
     expect(dashboard.inventario.stockBajo[0]).toMatchObject({
@@ -69,17 +65,17 @@ describe('adaptador de Dashboard Supabase', () => {
     const nullMetric = validDashboard();
     nullMetric.ventas.ventasHoy = null as unknown as string;
     get.mockResolvedValueOnce({ data: nullMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/ventas\.ventasHoy/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/ventas\\.ventasHoy/);
 
     const booleanMetric = validDashboard();
     booleanMetric.productos.registrados = true as unknown as number;
     get.mockResolvedValueOnce({ data: booleanMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/productos\.registrados/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/productos\\.registrados/);
 
     const emptyMetric = validDashboard();
     emptyMetric.inventario.existencias = '   ';
     get.mockResolvedValueOnce({ data: emptyMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/inventario\.existencias/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/inventario\\.existencias/);
   });
 
   it('rechaza fechas, periodos y tipos de alerta con formato inválido', async () => {

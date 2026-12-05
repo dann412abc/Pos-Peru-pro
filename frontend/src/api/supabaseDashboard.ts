@@ -1,5 +1,4 @@
-import axios from 'axios';
-import { getAccessToken } from './client';
+import { api, getAccessToken } from './client';
 
 export type SupabaseDashboardAlert = {
   tipo: 'PRODUCTO'|'VARIANTE';
@@ -71,7 +70,7 @@ function optionalText(value: unknown, field: string): string {
 
 function dateValue(value: unknown, field: string): string {
   const date = requiredText(value, field);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
     throw new Error('El resumen de Staging contiene una fecha inválida en ' + field + '.');
   }
   const parsed = new Date(date + 'T00:00:00.000Z');
@@ -83,7 +82,7 @@ function dateValue(value: unknown, field: string): string {
 
 function monthValue(value: unknown, field: string): string {
   const month = requiredText(value, field);
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new Error('El resumen de Staging contiene un periodo inválido en ' + field + '.');
   }
   return month;
@@ -110,10 +109,7 @@ function parseAlert(value: unknown, index: number): SupabaseDashboardAlert {
 export async function fetchSupabaseDashboard(): Promise<SupabaseDashboard> {
   const token = getAccessToken();
   if (!token || token.startsWith('demo-')) throw new Error('Inicia sesión con Supabase para consultar el dashboard.');
-  const response = await axios.get('/api/edge/dashboard', {
-    headers: { Authorization: 'Bearer ' + token },
-    timeout: 20000,
-  });
+  const response = await api.get('/edge/dashboard', { timeout: 20000 });
 
   const data = object(response.data, 'raíz');
   const periodo = object(data.periodo, 'periodo');
