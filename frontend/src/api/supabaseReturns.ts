@@ -28,7 +28,8 @@ export async function fetchSupabaseReturns(sucursalId?: number): Promise<any[]> 
 export async function searchSupabaseReturnReceipts(termino: string, sucursalId?: number): Promise<any[]> {
   const q = String(termino || '').trim();
   if (q.length < 2 || q.length > 80) throw new Error('Escribe entre 2 y 80 caracteres para buscar.');
-  const response = await axios.get('/api/edge/returns/search', { headers: authHeaders(), params: { q, ...(sucursalId ? { sucursalId } : {}) }, timeout: 15000 });
+  if (sucursalId !== undefined && (!Number.isSafeInteger(sucursalId) || sucursalId <= 0)) throw new Error('Selecciona una sucursal válida.');
+  const response = await axios.get('/api/edge/returns/search', { headers: authHeaders(), params: { q, ...(sucursalId !== undefined ? { sucursalId } : {}) }, timeout: 15000 });
   if (!Array.isArray(response.data)) throw new Error('Supabase devolvió una búsqueda de comprobantes inválida.');
   return response.data;
 }

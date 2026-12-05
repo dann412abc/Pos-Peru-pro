@@ -48,6 +48,8 @@ describe('adaptador de devoluciones Supabase', () => {
     }));
     get.mockClear();
     await expect(searchSupabaseReturnReceipts('x', 2)).rejects.toThrow(/entre 2 y 80/);
+    await expect(searchSupabaseReturnReceipts('B001-00009', 0)).rejects.toThrow(/sucursal válida/);
+    await expect(searchSupabaseReturnReceipts('B001-00009', Number.NaN)).rejects.toThrow(/sucursal válida/);
     expect(get).not.toHaveBeenCalled();
   });
 
