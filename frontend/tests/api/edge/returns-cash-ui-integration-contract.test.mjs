@@ -15,7 +15,7 @@ test('returns screen commits through the authenticated Supabase path and refresh
   assert.match(returnsPage, /await registerSupabaseReturn\(disponibilidad\.comprobante\.id/);
   assert.match(returnsPage, /localStorage\.removeItem\(claveStorage\)/);
   assert.match(returnsPage, /await recargar\(\)/);
-  assert.match(returnsClient, /\/api\/edge\/returns\/register/);
+  assert.match(returnsClient, /\/edge\/returns\/register/);
   assert.match(edge, /route === 'returns\/register'[\s\S]*?pos_devolucion_registrar_auth/);
 });
 
@@ -30,8 +30,8 @@ test('return refund payment is linked to its return and its cash movement is mar
 test('cash screen reloads authoritative summary and refund movement history from Supabase', () => {
   assert.match(cashPage, /await fetchSupabaseCashSummary\(cajaActual\.id\)/);
   assert.match(cashPage, /await fetchSupabaseCashMovements\(cajaActual\.id\)/);
-  assert.match(cashClient, /\/api\/edge\/cash\/summary/);
-  assert.match(cashClient, /\/api\/edge\/cash\/movements/);
+  assert.match(cashClient, /\/edge\/cash\/summary/);
+  assert.match(cashClient, /\/edge\/cash\/movements/);
   assert.match(edge, /pos_caja_resumen_auth/);
   assert.match(edge, /pos_caja_movimientos_listar_auth/);
 });
