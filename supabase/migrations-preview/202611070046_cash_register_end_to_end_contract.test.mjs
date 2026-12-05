@@ -13,11 +13,11 @@ const lifecycle = read('./202611070043_cash_register_lifecycle_auth.sql');
 const reconciliation = read('./202611070045_cash_refund_reconciliation_auth.sql');
 
 test('cash frontend endpoints map to the authenticated lifecycle RPC contracts', () => {
-  assert.match(client, /axios\.post\('\/api\/edge\/cash\/open'/);
-  assert.match(client, /axios\.post\('\/api\/edge\/cash\/movement'/);
-  assert.match(client, /axios\.post\('\/api\/edge\/cash\/close'/);
-  assert.match(client, /axios\.get\('\/api\/edge\/cash\/summary'/);
-  assert.match(client, /axios\.get\('\/api\/edge\/cash\/movements'/);
+  assert.match(client, /api\.post\('\/edge\/cash\/open'/);
+  assert.match(client, /api\.post\('\/edge\/cash\/movement'/);
+  assert.match(client, /api\.post\('\/edge\/cash\/close'/);
+  assert.match(client, /api\.get\('\/edge\/cash\/summary'/);
+  assert.match(client, /api\.get\('\/edge\/cash\/movements'/);
 
   assert.match(edge, /route === 'cash\/open'[\s\S]*?pos_caja_abrir_auth/);
   assert.match(edge, /route === 'cash\/movement'[\s\S]*?pos_caja_movimiento_auth/);
