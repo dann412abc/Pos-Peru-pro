@@ -343,7 +343,7 @@ BEGIN
       SELECT vs.stock,vs.costo_promedio INTO v_stock,v_costo_promedio
       FROM public.producto_variante_stock vs
       WHERE vs.empresa_id = v_empresa AND vs.sucursal_id = v_compra.sucursal_id
-        AND vs.producto_id = v_group.producto_id AND vs.variante_id = v_group.variante_id
+        AND vs.variante_id = v_group.variante_id
       FOR UPDATE;
     END IF;
     IF NOT FOUND OR v_stock < v_group.cantidad THEN
@@ -365,7 +365,7 @@ BEGIN
       UPDATE public.producto_variante_stock
       SET stock = v_stock_nuevo,costo_promedio = v_costo_nuevo,updated_at = now()
       WHERE empresa_id = v_empresa AND sucursal_id = v_compra.sucursal_id
-        AND producto_id = v_group.producto_id AND variante_id = v_group.variante_id;
+        AND variante_id = v_group.variante_id;
     END IF;
     INSERT INTO public.movimiento_inventario(
       empresa_id,sucursal_id,producto_id,variante_id,compra_id,usuario_id,
