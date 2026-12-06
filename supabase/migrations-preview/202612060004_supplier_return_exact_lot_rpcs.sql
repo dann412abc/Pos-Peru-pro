@@ -144,6 +144,7 @@ DECLARE
   v_dev_id bigint;
   v_prev record;
   v_lote_disponible numeric(12,3);
+  v_comprado numeric(12,3);
   v_subtotal numeric(12,2);
   v_group record;
   v_stock numeric(12,3);
@@ -247,7 +248,7 @@ BEGIN
       RAISE EXCEPTION 'La línea no pertenece a la compra' USING ERRCODE = '22023';
     END IF;
     SELECT cl.cantidad,cl.costo_unitario,il.cantidad_disponible
-    INTO v_lote_disponible,v_costo,v_lote_disponible
+    INTO v_comprado,v_costo,v_lote_disponible
     FROM public.compra_linea cl
     JOIN public.inventario_lote il
       ON il.compra_linea_id = cl.id
