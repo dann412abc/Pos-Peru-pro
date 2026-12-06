@@ -70,7 +70,7 @@ function optionalText(value: unknown, field: string): string {
 
 function dateValue(value: unknown, field: string): string {
   const date = requiredText(value, field);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error('El resumen de Staging contiene una fecha inválida en ' + field + '.');
   }
   const parsed = new Date(date + 'T00:00:00.000Z');
@@ -82,7 +82,7 @@ function dateValue(value: unknown, field: string): string {
 
 function monthValue(value: unknown, field: string): string {
   const month = requiredText(value, field);
-  if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new Error('El resumen de Staging contiene un periodo inválido en ' + field + '.');
   }
   return month;
