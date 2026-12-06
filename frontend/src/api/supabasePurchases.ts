@@ -102,11 +102,11 @@ export async function prevalidarDevolucionProveedorSupabase(payload: {
 /** Registra la devolución al proveedor; inventario, lotes y saldo se revierten juntos si falla. */
 export async function registrarDevolucionProveedorSupabase(payload: {
   compraId: number; motivo: string; idempotencyKey: string;
-  lineas: Array<{ compraLineaId: number; cantidad: number }>;
+  lineas: Array<{ compraLineaId: number; loteId: number; cantidad: number }>;
 }): Promise<Record<string, unknown>> {
   const headers = authHeaders();
   if (!Number.isSafeInteger(payload.compraId) || payload.compraId <= 0 || payload.motivo.trim().length < 5 ||
-      !payload.idempotencyKey || !payload.lineas?.length || payload.lineas.some(x => !Number.isSafeInteger(x.compraLineaId) || x.compraLineaId <= 0 || !Number.isFinite(x.cantidad) || x.cantidad <= 0)) {
+      !payload.idempotencyKey || !payload.lineas?.length || payload.lineas.some(x => !Number.isSafeInteger(x.compraLineaId) || x.compraLineaId <= 0 || !Number.isSafeInteger(x.loteId) || x.loteId <= 0 || !Number.isFinite(x.cantidad) || x.cantidad <= 0 || Math.round(x.cantidad * 1000) !== x.cantidad * 1000)) {
     throw new Error('Los datos de la devolución no son válidos.');
   }
   let response;
