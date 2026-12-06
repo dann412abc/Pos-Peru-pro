@@ -8,7 +8,7 @@ import { api, ES_MODO_DEMO } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatearMoneda } from '../utils/igv';
 import { fetchSupabaseSuppliers, mutateSupabaseParty } from '../api/supabaseParties';
-import { recibirCompraSupabase, fetchSupabasePurchases, fetchSupabasePurchaseDetail, registrarPagoCompraSupabase, registrarDevolucionProveedorSupabase, anularCompraSupabase, listarOrdenesCompraSupabase, obtenerOrdenCompraSupabase, crearOrdenCompraSupabase, cambiarEstadoOrdenCompraSupabase, recepcionarOrdenCompraSupabase, listarCajasAbiertasComprasSupabase, fetchSupabaseSupplierAnalytics, fetchSupabasePurchaseReplenishment, fetchSupabasePurchaseProducts, fetchSupabasePurchaseVariants, fetchSupabaseInventoryExpiries } from '../api/supabasePurchases';
+import { recibirCompraSupabase, fetchSupabasePurchases, fetchSupabasePurchaseDetail, registrarPagoCompraSupabase, registrarDevolucionProveedorSupabase, prevalidarDevolucionProveedorSupabase, anularCompraSupabase, listarOrdenesCompraSupabase, obtenerOrdenCompraSupabase, crearOrdenCompraSupabase, cambiarEstadoOrdenCompraSupabase, recepcionarOrdenCompraSupabase, listarCajasAbiertasComprasSupabase, fetchSupabaseSupplierAnalytics, fetchSupabasePurchaseReplenishment, fetchSupabasePurchaseProducts, fetchSupabasePurchaseVariants, fetchSupabaseInventoryExpiries } from '../api/supabasePurchases';
 
 type Proveedor = {
   id: number; tipoDoc: 'RUC' | 'DNI' | 'OTRO'; numero: string; nombre: string;
@@ -337,13 +337,22 @@ export default function Compras() {
     const motivo=window.prompt('Motivo de la devolución (mínimo 5 caracteres):','Producto vencido o defectuoso');
     if(motivo===null)return;
     try {
-      const payload={motivo,lineas:[{compraLineaId:Number(linea.id),cantidad:Number(cantidad)}]};
+      const esSupabase = import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+      const loteId = Number(linea.loteId);
+      if (esSupabase && (!Number.isSafeInteger(loteId) || loteId <= 0)) throw new Error('Esta línea no tiene un lote identificado. Actualiza el detalle; no se registró la devolución.');
+      const cantidadNumero = Number(cantidad);
+      if (!Number.isFinite(cantidadNumero) || cantidadNumero <= 0 || Math.round(cantidadNumero * 1000) !== cantidadNumero * 1000) throw new Error('Ingresa una cantidad válida con hasta tres decimales.');
+      const lineaDevolucion = { compraLineaId: Number(linea.id), ...(esSupabase ? { loteId } : {}), cantidad: cantidadNumero };
+      const payload={motivo,lineas:[lineaDevolucion]};
       const requestKey=`micarrito_supplier_return_${detalle.id}_${btoa(unescape(encodeURIComponent(JSON.stringify(payload))))}`;
       const idempotencyKey=sessionStorage.getItem(requestKey)||`supplier-return-${crypto.randomUUID()}`;
       sessionStorage.setItem(requestKey,idempotencyKey);
-      const r = import.meta.env.VITE_AUTH_PROVIDER === 'supabase'
-        ? { data: await registrarDevolucionProveedorSupabase({ compraId: Number(detalle.id), ...payload, idempotencyKey }) }
-        : await api.post(`/compras/${detalle.id}/devoluciones`,{...payload,idempotencyKey});
+      let r;
+      if (esSupabase) {
+        const preview = await prevalidarDevolucionProveedorSupabase({ compraId: Number(detalle.id), lineas: [{ compraLineaId: Number(linea.id), loteId, cantidad: cantidadNumero }] });
+        if (!preview.valida) throw new Error('La prevalidación rechazó la devolución. Revisa cantidad y existencias del lote.');
+        r = { data: await registrarDevolucionProveedorSupabase({ compraId: Number(detalle.id), ...payload, idempotencyKey }) };
+      } else r = await api.post(`/compras/${detalle.id}/devoluciones`,{...payload,idempotencyKey});
       sessionStorage.removeItem(requestKey);
       toast.success(`Devolución ${money(r.data.total)}; aplicada a cuenta ${money(r.data.aplicadoCuenta)}; saldo a favor ${money(r.data.saldoAFavor)}.`);
       await recargar(); await verDetalle(detalle.id);
