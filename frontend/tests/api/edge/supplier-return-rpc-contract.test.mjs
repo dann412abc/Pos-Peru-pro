@@ -19,7 +19,7 @@ test('supplier return requires exact lot identity and rejects duplicate purchase
   assert.match(sql, /il\.compra_linea_id = cl\.id/);
   assert.match(sql, /il\.producto_id = cl\.producto_id/);
   assert.match(sql, /il\.variante_id IS NOT DISTINCT FROM cl\.variante_id/);
-  assert.match(sql, /GROUP BY x->>'compraLineaId' HAVING count\(\) > 1/);
+  assert.match(sql, /GROUP BY x->>'compraLineaId' HAVING count\(\*\) > 1/);
   assert.doesNotMatch(sql, /fecha_vencimiento ASC|NOT EXISTS\(SELECT 1 FROM public\.inventario_lote own/);
 });
 
