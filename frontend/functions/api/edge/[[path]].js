@@ -808,7 +808,7 @@ export async function onRequest({ request, env, params }) {
         typeof payload.motivo !== 'string' || payload.motivo.trim().length < 5 || payload.motivo.length > 500 ||
         typeof payload.idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{12,100}$/.test(payload.idempotencyKey) ||
         !Array.isArray(payload.lineas) || payload.lineas.length < 1 || payload.lineas.length > 100 ||
-        payload.lineas.some(x => !x || !Number.isSafeInteger(x.compraLineaId) || x.compraLineaId <= 0 || !Number.isFinite(x.cantidad) || x.cantidad <= 0 || Math.round(x.cantidad * 1000) !== x.cantidad * 1000)) {
+        payload.lineas.some(x => !x || !Number.isSafeInteger(x.compraLineaId) || x.compraLineaId <= 0 || !Number.isSafeInteger(x.loteId) || x.loteId <= 0 || !Number.isFinite(x.cantidad) || x.cantidad <= 0 || Math.round(x.cantidad * 1000) !== x.cantidad * 1000)) {
       return json({ error: 'INVALID_PURCHASE_RETURN', message: 'Verifica compra, motivo, líneas y cantidades.' }, 400);
     }
     if (new Set(payload.lineas.map(x => x.compraLineaId)).size !== payload.lineas.length) return json({ error: 'DUPLICATE_PURCHASE_LINES', message: 'No repitas líneas de compra.' }, 400);
