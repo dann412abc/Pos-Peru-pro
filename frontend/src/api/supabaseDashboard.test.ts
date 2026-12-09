@@ -65,17 +65,17 @@ describe('adaptador de Dashboard Supabase', () => {
     const nullMetric = validDashboard();
     nullMetric.ventas.ventasHoy = null as unknown as string;
     get.mockResolvedValueOnce({ data: nullMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/ventas\\.ventasHoy/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/ventas\.ventasHoy/);
 
     const booleanMetric = validDashboard();
     booleanMetric.productos.registrados = true as unknown as number;
     get.mockResolvedValueOnce({ data: booleanMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/productos\\.registrados/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/productos\.registrados/);
 
     const emptyMetric = validDashboard();
     emptyMetric.inventario.existencias = '   ';
     get.mockResolvedValueOnce({ data: emptyMetric });
-    await expect(fetchSupabaseDashboard()).rejects.toThrow(/inventario\\.existencias/);
+    await expect(fetchSupabaseDashboard()).rejects.toThrow(/inventario\.existencias/);
   });
 
   it('rechaza fechas, periodos y tipos de alerta con formato inválido', async () => {

@@ -351,7 +351,18 @@ export default function Compras() {
       if (esSupabase) {
         const preview = await prevalidarDevolucionProveedorSupabase({ compraId: Number(detalle.id), lineas: [{ compraLineaId: Number(linea.id), loteId, cantidad: cantidadNumero }] });
         if (!preview.valida) throw new Error('La prevalidación rechazó la devolución. Revisa cantidad y existencias del lote.');
-        r = { data: await registrarDevolucionProveedorSupabase({ compraId: Number(detalle.id), ...payload, idempotencyKey }) };
+        r = {
+          data: await registrarDevolucionProveedorSupabase({
+            compraId: Number(detalle.id),
+            motivo,
+            idempotencyKey,
+            lineas: [{
+              compraLineaId: Number(linea.id),
+              loteId,
+              cantidad: cantidadNumero,
+            }],
+          }),
+        };
       } else r = await api.post(`/compras/${detalle.id}/devoluciones`,{...payload,idempotencyKey});
       sessionStorage.removeItem(requestKey);
       toast.success(`Devolución ${money(r.data.total)}; aplicada a cuenta ${money(r.data.aplicadoCuenta)}; saldo a favor ${money(r.data.saldoAFavor)}.`);

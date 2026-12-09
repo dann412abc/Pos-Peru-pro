@@ -68,7 +68,7 @@ describe('adaptador de compras usa el cliente autenticado compartido', () => {
     await recibirCompraSupabase({ lineas: [{}], idempotencyKey: 'receive-test-0001' } as any);
     await registrarPagoCompraSupabase({ compraId: 1, monto: 2, metodoPago: 'EFECTIVO', idempotencyKey: 'payment-test-0001' });
     await prevalidarDevolucionProveedorSupabase({ compraId: 1, lineas: [{ compraLineaId: 2, loteId: 3, cantidad: 1 }] });
-    await registrarDevolucionProveedorSupabase({ compraId: 1, motivo: 'Producto defectuoso', idempotencyKey: 'return-test-0001', lineas: [{ compraLineaId: 2, cantidad: 1 }] });
+    await registrarDevolucionProveedorSupabase({ compraId: 1, motivo: 'Producto defectuoso', idempotencyKey: 'return-test-0001', lineas: [{ compraLineaId: 2, loteId: 3, cantidad: 1 }] });
     await anularCompraSupabase({ compraId: 1, motivo: 'Registro duplicado' });
     expect(post.mock.calls.map(([url]) => url)).toEqual([
       '/edge/purchases/receive', '/edge/purchases/payment', '/edge/purchases/return-preview',
