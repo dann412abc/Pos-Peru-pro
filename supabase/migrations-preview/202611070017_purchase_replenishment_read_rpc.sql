@@ -32,7 +32,7 @@ BEGIN
    WHERE ps.empresa_id=v_empresa AND ps.sucursal_id=p_sucursal_id AND p.activo=true
    UNION ALL
    SELECT vs.sucursal_id,pv.producto_id,pv.id,p.nombre,pv.nombre,COALESCE(pv.codigo,p.codigo),p.unidad,
-     vs.stock::numeric,vs.stock_minimo::numeric,COALESCE(vs.costo_promedio,0)::numeric,d.unidades_vendidas,d.ultima_venta,(p.activo AND pv.activo)
+     vs.stock::numeric,pv.stock_minimo::numeric,COALESCE(vs.costo_promedio,0)::numeric,d.unidades_vendidas,d.ultima_venta,(p.activo AND pv.activo)
    FROM public.producto_variante_stock vs JOIN public.producto_variante pv ON pv.id=vs.variante_id AND pv.empresa_id=vs.empresa_id
    JOIN public.producto p ON p.id=pv.producto_id AND p.empresa_id=pv.empresa_id
    LEFT JOIN demanda d ON d.sucursal_id=vs.sucursal_id AND d.producto_id=pv.producto_id AND d.variante_id=pv.id

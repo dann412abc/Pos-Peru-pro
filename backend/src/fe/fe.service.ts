@@ -127,7 +127,7 @@ export class FeService {
         direccion: empresa.direccion, ubigeo: empresa.ubigeo, departamento: empresa.departamento,
         provincia: empresa.provincia, distrito: empresa.distrito,
       },
-      cliente: { tipoDoc: cliente.tipoDoc, numero: cliente.numero, nombre: cliente.nombre, direccion: cliente.direccion },
+      cliente: { tipoDoc: cliente.tipoDoc, numero: cliente.numero, nombre: cliente.nombre, direccion: cliente.direccion ?? undefined },
       lineas,
       opGravadas: Number(comprobante.opGravadas),
       opExoneradas: Number(comprobante.opExoneradas),

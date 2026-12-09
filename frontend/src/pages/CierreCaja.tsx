@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Wallet, PlayCircle, Lock, Banknote, CreditCard, Smartphone, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { db } from '../db';
@@ -26,6 +26,8 @@ export default function CierreCaja() {
   const [saldoInicial, setSaldoInicial] = useState(100);
   const [efectivoContado, setEfectivoContado] = useState<number | ''>('');
   const [cargando, setCargando] = useState(false);
+  const [guardandoMovimiento, setGuardandoMovimiento] = useState(false);
+  const movimientoEnCurso = useRef(false);
 
   async function recargar() {
     if (!ES_MODO_DEMO) {
@@ -131,7 +133,7 @@ export default function CierreCaja() {
   }
 
   async function registrarMovimientoCaja() {
-    if (!caja?.id || ES_MODO_DEMO) return;
+    if (movimientoEnCurso.current || !caja?.id || ES_MODO_DEMO) return;
     if (montoMovimiento === '' || !Number.isFinite(Number(montoMovimiento)) || Number(montoMovimiento) <= 0) {
       toast.error('Ingrese un importe mayor a cero');
       return;
@@ -140,20 +142,34 @@ export default function CierreCaja() {
       toast.error('Describa el motivo del movimiento (mínimo 5 caracteres)');
       return;
     }
+    movimientoEnCurso.current = true;
+    setGuardandoMovimiento(true);
+    let movimientoRegistrado = false;
     try {
       const payload = { cajaId: caja.id, tipo: tipoMovimiento, metodoPago: metodoMovimiento, monto: Number(montoMovimiento), motivo: motivoMovimiento.trim() } as const;
       if (ES_SUPABASE_AUTH) {
         const movimiento = await registerSupabaseCashMovement(payload);
+        movimientoRegistrado = true;
         setMovimientosCaja((actuales) => [{ id: Number(movimiento.id), tipo: movimiento.tipo, metodoPago: movimiento.metodoPago, monto: Number(movimiento.monto), motivo: movimiento.motivo, createdAt: new Date().toISOString() }, ...actuales]);
       } else {
         await api.post(`/caja/${caja.id}/movimientos`, { tipo: tipoMovimiento, metodoPago: metodoMovimiento, monto: Number(montoMovimiento), motivo: motivoMovimiento.trim() });
+        movimientoRegistrado = true;
       }
       toast.success(tipoMovimiento === 'INGRESO' ? 'Ingreso registrado' : 'Egreso registrado');
       setMontoMovimiento('');
       setMotivoMovimiento('');
-      await recargar();
+      try {
+        await recargar();
+      } catch {
+        toast.error('El movimiento quedó registrado, pero no se pudo actualizar el historial. Pulse Actualizar para volver a consultarlo.');
+      }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo registrar el movimiento');
+      toast.error(movimientoRegistrado
+        ? 'El movimiento quedó registrado, pero no se pudo actualizar el historial. Pulse Actualizar para volver a consultarlo.'
+        : error instanceof Error ? error.message : 'No se pudo registrar el movimiento');
+    } finally {
+      movimientoEnCurso.current = false;
+      setGuardandoMovimiento(false);
     }
   }
 
@@ -231,19 +247,19 @@ export default function CierreCaja() {
               <div className="text-[11px] text-gray-400 mt-1">Apertura: {new Date(caja.fechaApertura).toLocaleString('es-PE')}</div>
             </div>
             <div className="card p-4">
-              <div className="text-xs text-gray-500 uppercase font-semibold">Ventas del turno</div>
+              <div className="text-xs text-gray-500 uppercase font-semibold">Ventas netas del turno</div>
               <div className="text-2xl font-bold text-ambar-600 mt-1">{formatearMoneda(totalVentas)}</div>
               <div className="text-[11px] text-gray-400 mt-1">{cantidadVentas} comprobantes · devoluciones: {formatearMoneda(resumenServidor?.totalDevoluciones || 0)}</div>
             </div>
             <div className="card p-4">
               <div className="text-xs text-gray-500 uppercase font-semibold">Efectivo esperado en caja</div>
               <div className="text-2xl font-bold text-green-700 mt-1">{formatearMoneda(arqueoEsperado)}</div>
-              <div className="text-[11px] text-gray-400 mt-1">Saldo inicial + ventas en efectivo + movimientos</div>
+              <div className="text-[11px] text-gray-400 mt-1">Saldo inicial + cobros en efectivo + ingresos/egresos − reembolsos</div>
             </div>
           </div>
 
           <div className="card p-5">
-            <h3 className="font-semibold text-primario-700 mb-3">Ventas del día por método de pago</h3>
+            <h3 className="font-semibold text-primario-700 mb-3">Saldo neto del turno por medio de pago</h3>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {(Object.keys(porMetodo) as MetodoPago[]).map((m) => {
                 const Icono = metodoIcono[m];
@@ -286,7 +302,7 @@ export default function CierreCaja() {
                   <label className="label">Importe (S/)</label>
                   <input className="input" type="number" min="0.01" step="0.01" value={montoMovimiento} onChange={(e) => setMontoMovimiento(e.target.value === '' ? '' : Number(e.target.value))} />
                 </div>
-                <button onClick={registrarMovimientoCaja} className="btn-primario py-2.5">Registrar movimiento</button>
+                <button onClick={registrarMovimientoCaja} disabled={guardandoMovimiento} className="btn-primario py-2.5 disabled:opacity-50">{guardandoMovimiento ? 'Registrando...' : 'Registrar movimiento'}</button>
               </div>
               <div>
                 <label className="label">Motivo</label>

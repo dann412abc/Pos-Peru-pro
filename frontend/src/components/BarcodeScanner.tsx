@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff } from 'lucide-react';
 
 /** Lector wedge (USB/Bluetooth) y cámara en navegadores Android con BarcodeDetector nativo. */
-export default function BarcodeScanner({ onScan }: { onScan:(value:string)=>void }) {
+export default function BarcodeScanner({ onScan, inputId = 'barcode-wedge', cameraClassName = 'fixed bottom-4 right-4 z-50 w-64 rounded-xl border bg-black shadow-xl' }: { onScan:(value:string)=>void; inputId?: string; cameraClassName?: string }) {
   const [camera,setCamera]=useState(false),[error,setError]=useState('');
   const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null);
   const onScanRef=useRef(onScan); onScanRef.current=onScan;
@@ -28,10 +28,10 @@ export default function BarcodeScanner({ onScan }: { onScan:(value:string)=>void
     return()=>{alive=false;cancelAnimationFrame(raf);stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;};
   },[camera]);
   return <div className="flex gap-2 items-center">
-    <label className="sr-only" htmlFor="barcode-wedge">Código de barras</label>
-    <input id="barcode-wedge" className="input flex-1" placeholder="Escanear código de barras y presionar Enter" onKeyDown={e=>{if(e.key==='Enter'){const value=e.currentTarget.value.trim();if(value){onScan(value);e.currentTarget.value='';}}}} />
+    <label className="sr-only" htmlFor={inputId}>Código de barras</label>
+    <input id={inputId} className="input flex-1" placeholder="Escanear código de barras y presionar Enter" onKeyDown={e=>{if(e.key==='Enter'){const value=e.currentTarget.value.trim();if(value){onScan(value);e.currentTarget.value='';}}}} />
     <button type="button" className="btn-secondary whitespace-nowrap" onClick={()=>{setError('');setCamera(x=>!x);}}>{camera?<CameraOff size={16}/>:<Camera size={16}/>} Cámara</button>
-    {camera&&<video ref={video} className="fixed bottom-4 right-4 z-50 w-64 rounded-xl border bg-black shadow-xl" muted playsInline />}
+    {camera&&<video ref={video} className={cameraClassName} muted playsInline />}
     {error&&<span className="text-xs text-red-600" role="status">{error}</span>}
   </div>;
 }
