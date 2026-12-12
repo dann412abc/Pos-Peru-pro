@@ -34,3 +34,10 @@ test('El cobro Supabase permanece bloqueado por defecto hasta habilitación cont
   assert.match(envExample, /VITE_SUPABASE_SALES_ENABLED=false/);
   assert.match(source, /VITE_SUPABASE_SALES_ENABLED !== 'true'/);
 });
+
+
+test('Venta Rápida bloquea el cobro si la caja está cerrada o ventas Supabase no están habilitadas', () => {
+  assert.match(source, /const ventasSupabaseBloqueadas = !ES_MODO_DEMO[\\s\\S]*?VITE_SUPABASE_SALES_ENABLED !== 'true'/);
+  assert.match(source, /disabled=\\{!ticketsListos \\|\\| !cajaAbierta \\|\\| ventasSupabaseBloqueadas/);
+  assert.match(source, /Cobros Supabase bloqueados hasta completar las pruebas de Staging/);
+});
