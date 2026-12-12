@@ -33,6 +33,16 @@ const transferPayload = {
   lineas: [{ productoId: 9, cantidad: 2 }],
 };
 
+const wastePayload = {
+  sucursalId: 1,
+  productoId: 9,
+  loteId: 15,
+  cantidad: 1,
+  motivoTipo: 'DANADO' as const,
+  observacion: 'Empaque dañado',
+  idempotencyKey: 'waste-test-0001',
+};
+
 describe('adaptador de inventario usa el cliente autenticado compartido', () => {
   beforeEach(() => {
     get.mockReset();
@@ -81,15 +91,7 @@ describe('adaptador de inventario usa el cliente autenticado compartido', () => 
     ]);
 
     post.mockResolvedValue({ data: { ok: true, trazabilidadLotes: true } });
-    await registrarMermaSupabase({
-      sucursalId: 1,
-      productoId: 9,
-      loteId: 15,
-      cantidad: 1,
-      motivoTipo: 'DANADO',
-      observacion: 'Empaque dañado',
-      idempotencyKey: 'waste-test-0001',
-    });
+    await registrarMermaSupabase(wastePayload);
     expect(post).toHaveBeenCalledWith('/edge/inventory/waste', expect.objectContaining({
       payload: expect.objectContaining({
         sucursalId: 1,
@@ -99,6 +101,27 @@ describe('adaptador de inventario usa el cliente autenticado compartido', () => 
         idempotencyKey: 'waste-test-0001',
       }),
     }), expect.any(Object));
+  });
+
+  it('rechaza una merma inválida antes de enviar una petición', async () => {
+    await expect(registrarMermaSupabase({
+      ...wastePayload,
+      cantidad: 0,
+    })).rejects.toThrow(/no son válidos/);
+    await expect(registrarMermaSupabase({
+      ...wastePayload,
+      loteId: Number.MAX_SAFE_INTEGER + 1,
+    })).rejects.toThrow(/no son válidos/);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una respuesta de merma que no confirme la trazabilidad del lote', async () => {
+    post.mockResolvedValue({ data: { ok: true, trazabilidadLotes: false } });
+    await expect(registrarMermaSupabase(wastePayload)).rejects.toThrow(/no confirmó la merma/);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][1]).toEqual(expect.objectContaining({
+      payload: expect.objectContaining({ loteId: wastePayload.loteId }),
+    }));
   });
 
   it('canaliza historial, apertura, detalle, conteo y cierre físicos por api.request', async () => {
