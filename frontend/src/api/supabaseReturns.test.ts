@@ -95,3 +95,40 @@ describe('adaptador de devoluciones Supabase', () => {
     await expect(registerSupabaseReturn(21, payload)).rejects.toThrow(/inventario físico abierto/);
   });
 });
+
+  it('prevalida una devolución por RPC de solo diagnóstico sin llamar la ruta transaccional', async () => {
+    post.mockResolvedValue({ data: {
+      ok: true,
+      duplicado: false,
+      mensaje: 'No se ha registrado la devolución; prevalidación correcta',
+    } });
+    const result = await preflightSupabaseReturn(21, payload);
+    expect(result.ok).toBe(true);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('/edge/rpc/pos_devolucion_prevalidar_auth', {
+      p_comprobante_id: 21,
+      p_payload: {
+        motivo: payload.motivo,
+        idempotencyKey: payload.idempotencyKey,
+        lineas: payload.lineas,
+        pagos: payload.pagos,
+      },
+    }, expect.objectContaining({
+      headers: { Authorization: 'Bearer valid-supabase-jwt' },
+    }));
+    expect(post.mock.calls.some(([url]) => url === '/edge/returns/register')).toBe(false);
+  });
+
+  it('diagnostica el esquema sin habilitar el registro transaccional', async () => {
+    post.mockResolvedValue({ data: {
+      ok: true,
+      faltantes: [],
+      puedeHabilitarRegistro: false,
+    } });
+    const result = await verifySupabaseReturnsSchema();
+    expect(result.puedeHabilitarRegistro).toBe(false);
+    expect(post).toHaveBeenCalledWith('/edge/rpc/pos_devolucion_esquema_verificar_auth', {}, expect.objectContaining({
+      headers: { Authorization: 'Bearer valid-supabase-jwt' },
+    }));
+    await expect(verifySupabaseReturnsSchema()).rejects.toThrow(/diagnóstico de esquema inválido/);
+  });
