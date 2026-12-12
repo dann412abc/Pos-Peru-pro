@@ -24,7 +24,6 @@ test('The form handler checks the Preview gate before requesting confirmation', 
   assert.ok(disabledGuard >= 0 && confirmation > disabledGuard);
 });
 
-
 const countPage = await readFile(new URL('../../src/pages/ConteoFisico.tsx', import.meta.url), 'utf8');
 
 test('Physical inventory writes are unavailable in Preview while the server gate is off', () => {
@@ -38,5 +37,5 @@ test('Physical inventory writes are unavailable in Preview while the server gate
   assert.match(countPage, /async function guardar\(linea:Linea\)\{if\(ES_SUPABASE&&!inventoryWritesEnabled\)/);
   assert.match(countPage, /async function cerrar\(\)\{if\(ES_SUPABASE&&!inventoryWritesEnabled\)/);
   assert.match(countPage, /disabled=\{cargando\|\|!usuario\?\.sucursalId\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
-  assert.match(countPage, /disabled=\{guardando===l\.lineaId\|\|raw===''\\|\\|Number\(raw\)<0\\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
+  assert.match(countPage, /disabled=\{guardando===l\.lineaId\|\|raw==='\|\|Number\(raw\)<0\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
 });
