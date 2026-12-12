@@ -62,6 +62,9 @@ export default function VentaRapida() {
   const [pagos, setPagos] = useState<PagoLinea[]>([{ metodo: 'EFECTIVO', monto: 0, montoRecibido: 0, vuelto: 0 }]);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => sumarDiasFecha(fechaLimaHoy(), 30));
   const [cajaAbierta, setCajaAbierta] = useState(false);
+  const ventasSupabaseBloqueadas = !ES_MODO_DEMO &&
+    import.meta.env.VITE_AUTH_PROVIDER === 'supabase' &&
+    import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true';
   const [config, setConfig] = useState<ConfigEmpresa | null>(null);
   const [ventaTicket, setVentaTicket] = useState<Venta | null>(null);
   const [procesando, setProcesando] = useState(false);
@@ -1046,7 +1049,7 @@ export default function VentaRapida() {
 
         <button
           onClick={cobrar}
-          disabled={!ticketsListos || procesando || lineas.length === 0 || !!recuperacionPendiente}
+          disabled={!ticketsListos || !cajaAbierta || ventasSupabaseBloqueadas || procesando || lineas.length === 0 || !!recuperacionPendiente}
           className="w-full py-3 rounded-xl text-white font-bold text-lg bg-primario-600 hover:bg-primario-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
           style={{ backgroundColor: '#1B4B6F' }}
         >
@@ -1054,6 +1057,12 @@ export default function VentaRapida() {
         </button>
         {!cajaAbierta && (
           <div className="text-xs text-red-600 text-center mt-2 font-medium">Atención: la caja está cerrada</div>
+        )}
+
+        {ventasSupabaseBloqueadas && (
+          <div role="status" className="text-xs text-amber-700 text-center mt-2 font-medium">
+            Cobros Supabase bloqueados hasta completar las pruebas de Staging
+          </div>
         )}
       </div>
 
