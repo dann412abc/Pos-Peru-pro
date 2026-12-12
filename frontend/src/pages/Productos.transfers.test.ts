@@ -43,6 +43,34 @@ describe('transferencias de inventario: reintentos seguros', () => {
   });
 });
 
+describe('catálogo de productos en modo solo lectura cuando inventario está bloqueado', () => {
+  it('detiene todas las escrituras de productos y variantes antes de llamar sus mutadores', () => {
+    for (const [inicio, fin, escritor] of [
+      ['async function guardar()', 'function abrirAjuste(', 'mutateSupabaseCatalog('],
+      ['async function guardarVariante()', 'async function cambiarEstadoVariante(', 'mutateSupabaseVariant('],
+      ['async function cambiarEstadoVariante(', 'function abrirAjusteVariante(', 'mutateSupabaseVariant('],
+      ['async function eliminar(', 'return (', 'mutateSupabaseCatalog('],
+    ]) {
+      const handler = bloqueEntre(inicio, fin);
+      const bloqueo = handler.indexOf("if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)");
+      expect(bloqueo).toBeGreaterThanOrEqual(0);
+      expect(handler.indexOf(escritor)).toBeGreaterThan(bloqueo);
+    }
+  });
+
+  it('desactiva los controles de alta, edición, baja y guardado del catálogo', () => {
+    expect(source).toContain('onClick={abrirNuevo} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={() => abrirEditar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={() => eliminar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={nuevaVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={() => editarVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={() => cambiarEstadoVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={guardarVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('onClick={guardar} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('el catálogo es de solo lectura');
+  });
+});
+
 describe('bloqueo de ajustes y transferencias de inventario en Preview', () => {
   it('espera la confirmación del estado de salud y protege los cuatro escritores', () => {
     expect(source).toContain("api.get('/edge/health')");
