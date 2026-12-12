@@ -19,6 +19,14 @@ async function post(path, body, requestEnv = salesEnabledEnv) {
 }
 
 describe('physical count stock movement protection responses', () => {
+  it('blocks cash writes by default before making any Supabase call', async () => {
+    globalThis.fetch = vi.fn();
+    const response = await post(['cash', 'close'], {}, env);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('CASH_WRITES_DISABLED');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it('blocks return registration by default before making any Supabase call', async () => {
     globalThis.fetch = vi.fn();
     const response = await post(['returns', 'register'], {}, env);
@@ -86,6 +94,7 @@ describe('Preview health reports the sales write gate', () => {
     const previewBody = await preview.json();
     expect(previewBody.salesRegistrationEnabled).toBe(false);
     expect(previewBody.returnRegistrationEnabled).toBe(false);
+    expect(previewBody.cashWritesEnabled).toBe(false);
 
     const productionHost = await onRequest({
       params: { path: ['health'] },
@@ -95,5 +104,6 @@ describe('Preview health reports the sales write gate', () => {
     const productionBody = await productionHost.json();
     expect(productionBody).not.toHaveProperty('salesRegistrationEnabled');
     expect(productionBody).not.toHaveProperty('returnRegistrationEnabled');
+    expect(productionBody).not.toHaveProperty('cashWritesEnabled');
   });
 });
