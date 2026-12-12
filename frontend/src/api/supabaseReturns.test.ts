@@ -120,10 +120,14 @@ describe('adaptador de devoluciones Supabase', () => {
   });
 
   it('diagnostica el esquema sin habilitar el registro transaccional', async () => {
-    post.mockResolvedValue({ data: {
+    post.mockResolvedValueOnce({ data: {
       ok: true,
       faltantes: [],
       puedeHabilitarRegistro: false,
+    } }).mockResolvedValueOnce({ data: {
+      ok: true,
+      faltantes: [],
+      puedeHabilitarRegistro: true,
     } });
     const result = await verifySupabaseReturnsSchema();
     expect(result.puedeHabilitarRegistro).toBe(false);
