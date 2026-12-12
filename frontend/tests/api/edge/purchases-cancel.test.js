@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest } from '../../../functions/api/edge/[[path]].js';
-const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'test-anon-key' };
+const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'test-anon-key', SUPABASE_INVENTORY_WRITES_ENABLED: 'true', SUPABASE_CASH_WRITES_ENABLED: 'true' };
 const params = { path: ['purchases', 'cancel'] };
 const payload = { compraId: 12, motivo: 'Error de registro' };
 const request = (body, auth = true) => new Request('https://pos.test/api/edge/purchases/cancel', {
