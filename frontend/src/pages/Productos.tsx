@@ -140,18 +140,21 @@ export default function Productos() {
   }, [productos, busqueda, categoria]);
 
   function abrirNuevo() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setEditando(null);
     setForm({ ...VACIO });
     setModalAbierto(true);
   }
 
   function abrirEditar(p: Producto) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setEditando(p);
     setForm({ ...p });
     setModalAbierto(true);
   }
 
   async function guardar() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!form.codigo.trim() || !form.nombre.trim()) {
       toast.error('Código y nombre son obligatorios');
       return;
@@ -448,18 +451,21 @@ export default function Productos() {
   }
 
   function nuevaVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setVarianteEditando(null);
     setFormVariante({ ...VARIANTE_VACIA });
     setModalVarianteForm(true);
   }
 
   function editarVariante(v: Variante) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setVarianteEditando(v);
     setFormVariante({ ...v });
     setModalVarianteForm(true);
   }
 
   async function guardarVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoVariantes?.id) return;
     if (!formVariante.codigo.trim() || !formVariante.nombre.trim()) {
       toast.error('Código y nombre de presentación son obligatorios'); return;
@@ -497,6 +503,7 @@ export default function Productos() {
   }
 
   async function cambiarEstadoVariante(v: Variante) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoVariantes?.id || !v.id) return;
     const accion = v.activo ? 'desactivar' : 'activar';
     if (!confirm(`¿Desea ${accion} la presentación "${v.nombre}"?`)) return;
@@ -558,6 +565,7 @@ export default function Productos() {
   }
 
   async function eliminar(p: Producto) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!p.id) return;
     if (!confirm(`¿Eliminar el producto "${p.nombre}"?`)) return;
     try {
@@ -579,7 +587,7 @@ export default function Productos() {
 
   return (
     <div className="space-y-4">
-      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled && <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">Las escrituras de inventario están deshabilitadas en este Preview. El catálogo sigue disponible; los ajustes y transferencias están bloqueados.</div>}
+      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled && <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">Escrituras de inventario deshabilitadas: el catálogo es de solo lectura; no se pueden crear, editar o desactivar productos o variantes ni registrar ajustes o transferencias.</div>}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2">
@@ -587,7 +595,7 @@ export default function Productos() {
           </h2>
           <p className="text-sm text-gray-500">Gestión de catálogo ({productos.length} registrados)</p>
         </div>
-        {esAdmin && <button onClick={abrirNuevo} className="btn-ambar flex items-center gap-2">
+        {esAdmin && <button onClick={abrirNuevo} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-ambar flex items-center gap-2">
           <Plus size={16} /> Nuevo producto
         </button>}
       </div>
@@ -648,10 +656,10 @@ export default function Productos() {
                       {!ES_MODO_DEMO && p.tieneVariantes && <button onClick={() => abrirVariantes(p)} className="p-1.5 rounded hover:bg-indigo-50 text-indigo-700" aria-label="Gestionar variantes" title={p.tieneVariantes ? "Presentaciones y variantes" : "Activar y gestionar variantes"}>
                         <Layers size={14} />
                       </button>}
-                      {esAdmin && <button onClick={() => abrirEditar(p)} className="p-1.5 rounded hover:bg-primario-50 text-primario-600" aria-label="Editar">
+                      {esAdmin && <button onClick={() => abrirEditar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-primario-50 text-primario-600 disabled:opacity-40" aria-label="Editar">
                         <Pencil size={14} />
                       </button>}
-                      {esAdmin && <button onClick={() => eliminar(p)} className="p-1.5 rounded hover:bg-red-50 text-red-500" aria-label="Eliminar">
+                      {esAdmin && <button onClick={() => eliminar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-red-50 text-red-500 disabled:opacity-40" aria-label="Eliminar">
                         <Trash2 size={14} />
                       </button>}
                     </div>
@@ -756,7 +764,7 @@ export default function Productos() {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="text-sm text-gray-500">Administre presentaciones, códigos de barras, precios y existencias por sucursal.</p>
-            {esAdmin && <button onClick={nuevaVariante} className="btn-ambar flex items-center gap-2"><Plus size={15} /> Nueva variante</button>}
+            {esAdmin && <button onClick={nuevaVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-ambar flex items-center gap-2"><Plus size={15} /> Nueva variante</button>}
           </div>
           {cargandoVariantes ? <p className="py-6 text-center text-sm text-gray-500">Cargando presentaciones…</p>
             : variantes.length === 0 ? <div className="rounded-lg bg-gray-50 p-5 text-center text-sm text-gray-500">Este producto aún no tiene variantes. Cree presentaciones como unidad, six-pack, caja o tamaño.</div>
@@ -774,8 +782,8 @@ export default function Productos() {
                 <td className="p-2"><div className="flex justify-center gap-1">
                   {esAdmin && (usuario?.sucursales?.length||0)>1 && <button onClick={() => abrirTransferenciaVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Transferir presentación"><Send size={14}/></button>}
                   {esAdmin && <button onClick={() => abrirAjusteVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" title="Entrada o salida de stock"><ArrowLeftRight size={14}/></button>}
-                  {esAdmin && <button onClick={() => editarVariante(v)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Editar variante"><Pencil size={14}/></button>}
-                  {esAdmin && <button onClick={() => cambiarEstadoVariante(v)} className="p-1.5 rounded hover:bg-red-50 text-red-600" title={v.activo ? 'Desactivar' : 'Activar'}><Trash2 size={14}/></button>}
+                  {esAdmin && <button onClick={() => editarVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700 disabled:opacity-40" title="Editar variante"><Pencil size={14}/></button>}
+                  {esAdmin && <button onClick={() => cambiarEstadoVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-red-50 text-red-600 disabled:opacity-40" title={v.activo ? 'Desactivar' : 'Activar'}><Trash2 size={14}/></button>}
                 </div></td>
               </tr>)}</tbody>
             </table></div>}
@@ -802,7 +810,7 @@ export default function Productos() {
           <div><label className="label">Precio mayoreo (S/)</label><input className="input" type="number" min="0.01" step="0.01" value={formVariante.precioMayoreo || ''} onChange={(e) => setFormVariante({ ...formVariante, precioMayoreo: e.target.value ? Number(e.target.value) : undefined })}/></div>
           {varianteEditando && <div className="sm:col-span-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={formVariante.activo} onChange={(e) => setFormVariante({ ...formVariante, activo: e.target.checked })}/> Presentación activa</label></div>}
         </div>
-        <div className="flex justify-end gap-2 mt-5"><button onClick={() => setModalVarianteForm(false)} className="btn-secundario">Cancelar</button><button onClick={guardarVariante} className="btn-primario">Guardar presentación</button></div>
+        <div className="flex justify-end gap-2 mt-5"><button onClick={() => setModalVarianteForm(false)} className="btn-secundario">Cancelar</button><button onClick={guardarVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Guardar presentación</button></div>
       </Modal>
 
       <Modal abierto={!!varianteAjuste} alCerrar={() => setVarianteAjuste(null)} titulo={`Movimiento de stock${varianteAjuste ? ` · ${varianteAjuste.nombre}` : ''}`}>
@@ -900,7 +908,7 @@ export default function Productos() {
         </div>
         <div className="flex justify-end gap-2 mt-5">
           <button onClick={() => setModalAbierto(false)} className="btn-secundario">Cancelar</button>
-          <button onClick={guardar} className="btn-primario">Guardar</button>
+          <button onClick={guardar} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Guardar</button>
         </div>
       </Modal>
     </div>
