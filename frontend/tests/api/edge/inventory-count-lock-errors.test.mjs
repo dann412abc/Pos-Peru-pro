@@ -67,3 +67,23 @@ describe('physical count stock movement protection responses', () => {
     expect((await response.json()).message).toBe('SALE_FEFO_STOCK_MISMATCH');
   });
 });
+
+describe('Preview health reports the sales write gate', () => {
+  it('shows the sales writer disabled by default only on Preview', async () => {
+    const preview = await onRequest({
+      params: { path: ['health'] },
+      env,
+      request: new Request('https://work-returns-register-1-44-7.pos-peru-pro.pages.dev/api/edge/health'),
+    });
+    const previewBody = await preview.json();
+    expect(previewBody.salesRegistrationEnabled).toBe(false);
+
+    const productionHost = await onRequest({
+      params: { path: ['health'] },
+      env,
+      request: new Request('https://pos-peru-pro.pages.dev/api/edge/health'),
+    });
+    const productionBody = await productionHost.json();
+    expect(productionBody).not.toHaveProperty('salesRegistrationEnabled');
+  });
+});
