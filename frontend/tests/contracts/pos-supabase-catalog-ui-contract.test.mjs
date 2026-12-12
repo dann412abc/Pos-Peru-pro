@@ -23,7 +23,8 @@ test('El escáner de variantes busca códigos en el catálogo Supabase', () => {
 
 test('El adaptador de ventas usa Edge autenticado y exige confirmación FEFO', () => {
   assert.match(source, /crearVentaSupabase\(payloadSupabase\)/);
-  assert.match(salesAdapter, /axios\.post\('\/api\/edge\/sales\/register', \{ payload \}/);
+  assert.match(salesAdapter, /api\.post\('\/edge\/sales\/register', \{ payload \}/);
+  assert.match(salesAdapter, /authHeaders\(\)/);
   assert.match(salesAdapter, /result\.trazabilidadFEFO !== true/);
   assert.match(salesAdapter, /consultarEstadoVentaSupabase\(payload\)/);
   assert.match(salesAdapter, /idempotencyKey/);
