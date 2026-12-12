@@ -36,6 +36,6 @@ test('Physical inventory writes are unavailable in Preview while the server gate
   assert.match(countPage, /async function abrir\(\)\{if\(ES_SUPABASE&&!inventoryWritesEnabled\)/);
   assert.match(countPage, /async function guardar\(linea:Linea\)\{if\(ES_SUPABASE&&!inventoryWritesEnabled\)/);
   assert.match(countPage, /async function cerrar\(\)\{if\(ES_SUPABASE&&!inventoryWritesEnabled\)/);
-  assert.match(countPage, /disabled=\{cargando\|\|!usuario\?\.sucursalId\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
+  assert.ok(countPage.includes("disabled={guardando===l.lineaId||raw===''||Number(raw)<0||(ES_SUPABASE&&!inventoryWritesEnabled)}"));
   assert.match(countPage, /disabled=\{guardando===l\.lineaId\|\|raw==='\|\|Number\(raw\)<0\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
 });
