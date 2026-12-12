@@ -38,7 +38,8 @@ export default function Mermas(){
     if (!lote.productoId) throw new Error('El lote no contiene el producto asociado; actualiza el esquema de mermas en staging.');
     await registrarMermaSupabase({
      sucursalId: Number(usuario?.sucursalId), productoId: Number(lote.productoId),
-     varianteId: lote.varianteId == null ? null : Number(lote.varianteId),
+      loteId: Number(lote.id),
+      varianteId: lote.varianteId == null ? null : Number(lote.varianteId),
      cantidad: n, motivoTipo: motivoTipo as 'VENCIDO'|'DANADO'|'PERDIDA'|'CONTAMINACION'|'OTRO',
      observacion: observacion.trim(), idempotencyKey,
     });
@@ -57,12 +58,12 @@ export default function Mermas(){
    <form onSubmit={registrar} className="card p-4 space-y-3 xl:col-span-1">
     <h3 className="font-semibold flex items-center gap-2"><AlertTriangle size={18}/> Registrar baja de inventario</h3>
     <div><label className="label">Lote / producto</label><select className="input w-full" value={loteId} onChange={e=>setLoteId(e.target.value)} required><option value="">Seleccionar lote con saldo</option>{lotes.map(x=><option key={x.id} value={x.id}>{x.productoNombre}{x.varianteNombre?` · ${x.varianteNombre}`:''} · Lote ${x.codigoLote} · Disp. ${qty(x.cantidadDisponible)}</option>)}</select></div>
-    {lote&&<div className="rounded-lg bg-gray-50 p-3 text-sm space-y-1"><div><b>Disponible:</b> {qty(lote.cantidadDisponible)}</div><div><b>Costo unitario:</b> {money(lote.costoUnitario)}</div><div><b>Vencimiento:</b> {lote.fechaVencimiento?new Date(`${lote.fechaVencimiento}T12:00:00`).toLocaleDateString('es-PE'):'Sin fecha registrada'}</div><div><b>Costo estimado:</b> {money(Number(cantidad||0)*Number(lote.costoUnitario))}</div>{import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&<div className="text-xs text-amber-700 pt-1">La selección identifica el producto/presentación. La salida real consume sus lotes disponibles por FEFO y puede abarcar más de un lote.</div>}</div>}
+    {lote&&<div className="rounded-lg bg-gray-50 p-3 text-sm space-y-1"><div><b>Disponible:</b> {qty(lote.cantidadDisponible)}</div><div><b>Costo unitario:</b> {money(lote.costoUnitario)}</div><div><b>Vencimiento:</b> {lote.fechaVencimiento?new Date(`${lote.fechaVencimiento}T12:00:00`).toLocaleDateString('es-PE'):'Sin fecha registrada'}</div><div><b>Costo estimado:</b> {money(Number(cantidad||0)*Number(lote.costoUnitario))}</div>{import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&<div className="text-xs text-amber-700 pt-1">La salida se descontará exclusivamente del lote seleccionado. No se utilizarán otros lotes del producto.</div>}</div>}
     <div><label className="label">Cantidad a dar de baja</label><input className="input w-full" type="number" min="0.001" step="0.001" max={lote?.cantidadDisponible} value={cantidad} onChange={e=>setCantidad(e.target.value)} required/></div>
     <div><label className="label">Motivo</label><select className="input w-full" value={motivoTipo} onChange={e=>setMotivoTipo(e.target.value)}>{Object.entries(motivos).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
     <div><label className="label">Observación / sustento</label><textarea className="input w-full min-h-20" maxLength={500} value={observacion} onChange={e=>setObservacion(e.target.value)} placeholder="Ej. Producto vencido detectado durante revisión..." required/></div>
     <button disabled={guardando||!lote} className="btn-primario w-full flex items-center justify-center gap-2">{guardando?'Registrando…':'Registrar merma'}</button>
-    <p className="text-xs text-gray-500">En Supabase, la baja se registra en una sola operación: descuenta el stock, consume lotes por FEFO y guarda el historial. La clave se conserva si hay un error para permitir reintentar sin duplicar.</p>
+    <p className="text-xs text-gray-500">En Supabase, la baja se registra en una sola operación: descuenta el stock del lote seleccionado y guarda el historial. La clave se conserva si hay un error para permitir reintentar sin duplicar.</p>
    </form>
    <div className="card p-4 space-y-3 xl:col-span-2">
     <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-semibold flex items-center gap-2"><ClipboardList size={18}/> Historial de mermas</h3><button onClick={exportar} className="btn-secundario flex items-center gap-2"><Download size={16}/> Exportar CSV</button></div>

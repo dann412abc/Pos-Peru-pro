@@ -82,11 +82,22 @@ describe('adaptador de inventario usa el cliente autenticado compartido', () => 
 
     post.mockResolvedValue({ data: { ok: true, trazabilidadLotes: true } });
     await registrarMermaSupabase({
-      sucursalId: 1, productoId: 9, cantidad: 1, motivoTipo: 'DANADO',
-      observacion: 'Empaque dañado', idempotencyKey: 'waste-test-0001',
+      sucursalId: 1,
+      productoId: 9,
+      loteId: 15,
+      cantidad: 1,
+      motivoTipo: 'DANADO',
+      observacion: 'Empaque dañado',
+      idempotencyKey: 'waste-test-0001',
     });
     expect(post).toHaveBeenCalledWith('/edge/inventory/waste', expect.objectContaining({
-      payload: expect.objectContaining({ idempotencyKey: 'waste-test-0001' }),
+      payload: expect.objectContaining({
+        sucursalId: 1,
+        productoId: 9,
+        loteId: 15,
+        cantidad: 1,
+        idempotencyKey: 'waste-test-0001',
+      }),
     }), expect.any(Object));
   });
 

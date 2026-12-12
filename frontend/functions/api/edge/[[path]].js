@@ -1061,15 +1061,15 @@ export async function onRequest({ request, env, params }) {
     const p = body?.payload;
     const validId = (v) => Number.isSafeInteger(v) && v > 0;
     if (!p || typeof p !== 'object' || Array.isArray(p) ||
-        !validId(p.sucursalId) || !validId(p.productoId) || !(p.varianteId == null || validId(p.varianteId)) ||
+        !validId(p.sucursalId) || !validId(p.productoId) || !validId(p.loteId) || !(p.varianteId == null || validId(p.varianteId)) ||
         typeof p.cantidad !== 'number' || !Number.isFinite(p.cantidad) || p.cantidad <= 0 || Math.round(p.cantidad * 1000) !== p.cantidad * 1000 ||
         !['VENCIDO','DANADO','PERDIDA','CONTAMINACION','OTRO'].includes(p.motivoTipo) ||
         typeof p.observacion !== 'string' || p.observacion.trim().length < 5 || p.observacion.length > 500 ||
         typeof p.idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{12,100}$/.test(p.idempotencyKey)) {
-      return json({ error: 'INVALID_INVENTORY_WASTE', message: 'Verifica producto, sucursal, cantidad, motivo, observación y clave.' }, 400);
+      return json({ error: 'INVALID_INVENTORY_WASTE', message: 'Verifica sucursal, producto, lote, cantidad, motivo, observación y clave.' }, 400);
     }
     try {
-      const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_merma_registrar_auth', supabase), {
+      const response = await fetch(new URL('/rest/v1/rpc/pos_inventario_merma_lote_registrar_auth', supabase), {
         method: 'POST', headers: { apikey: edgeEnv.SUPABASE_ANON_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-profile': 'public', 'content-profile': 'public' },
         body: JSON.stringify({ p_payload: { ...p, observacion: p.observacion.trim() } }),
       });

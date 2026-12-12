@@ -116,6 +116,7 @@ export async function listarTransferenciasInventarioSupabase(): Promise<Inventor
 export interface InventoryWastePayload {
   sucursalId: number;
   productoId: number;
+  loteId: number;
   varianteId?: number | null;
   cantidad: number;
   motivoTipo: 'VENCIDO' | 'DANADO' | 'PERDIDA' | 'CONTAMINACION' | 'OTRO';
@@ -151,11 +152,11 @@ export async function listarMermasSupabase(sucursalId: number): Promise<any[]> {
   return response.data;
 }
 
-/** Registra merma, salida de stock y consumo FEFO de lotes en una transacción. */
+/** Registra una merma descontando exclusivamente el lote seleccionado. */
 export async function registrarMermaSupabase(payload: InventoryWastePayload): Promise<Record<string, unknown>> {
   const token = supabaseInventoryToken();
   const validId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-  if (!validId(payload.sucursalId) || !validId(payload.productoId) ||
+  if (!validId(payload.sucursalId) || !validId(payload.productoId) || !validId(payload.loteId) ||
       !(payload.varianteId == null || validId(payload.varianteId)) ||
       !Number.isFinite(payload.cantidad) || payload.cantidad <= 0 ||
       Math.round(payload.cantidad * 1000) !== payload.cantidad * 1000 ||
