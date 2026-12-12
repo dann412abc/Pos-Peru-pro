@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Menu, LogOut, User, Clock, Wallet } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../db';
-import { api, ES_MODO_DEMO } from '../../api/client';
+import { api, ES_MODO_DEMO, ES_SUPABASE_AUTH } from '../../api/client';
+import { listarCajasAbiertasComprasSupabase } from '../../api/supabasePurchases';
 import type { Caja } from '../../types';
 
 export default function Header({ alToggleSidebar }: { alToggleSidebar: () => void }) {
@@ -37,6 +38,11 @@ export default function Header({ alToggleSidebar }: { alToggleSidebar: () => voi
           const sucursalId = Number(usuario?.sucursalId);
           if (!Number.isInteger(sucursalId) || sucursalId <= 0) {
             if (activo) setEstadoCaja('Sin apertura');
+            return;
+          }
+          if (ES_SUPABASE_AUTH) {
+            const abiertas = await listarCajasAbiertasComprasSupabase(sucursalId);
+            if (activo) setEstadoCaja(abiertas.length > 0 ? 'Abierta' : 'Cerrada');
             return;
           }
           const respuesta = await api.get('/caja/estado', { params: { sucursalId } });
