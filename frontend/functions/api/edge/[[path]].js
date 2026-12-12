@@ -951,6 +951,14 @@ export async function onRequest({ request, env, params }) {
 
   // Registro de venta con consumo FEFO atómico; evita llamar directamente a la RPC sin lotes.
   if (request.method === 'POST' && route === 'sales/register') {
+    // El flag del frontend no protege solicitudes directas a esta ruta. Mantener
+    // el escritor cerrado en servidor salvo habilitación explícita del entorno.
+    if (edgeEnv.SUPABASE_SALES_ENABLED !== 'true') {
+      return json({
+        error: 'SALES_REGISTER_DISABLED',
+        message: 'El registro de ventas Supabase está deshabilitado en este entorno.',
+      }, 409);
+    }
     const token = getBearer(request);
     if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
     let body;
