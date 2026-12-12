@@ -3,6 +3,7 @@ import { onRequest } from '../../../functions/api/edge/[[path]].js';
 
 const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'public-anon' };
 const salesEnabledEnv = { ...env, SUPABASE_SALES_ENABLED: 'true' };
+const inventoryAndCashEnabledEnv = { ...env, SUPABASE_INVENTORY_WRITES_ENABLED: 'true', SUPABASE_CASH_WRITES_ENABLED: 'true' };
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; vi.restoreAllMocks(); });
 
@@ -19,11 +20,29 @@ async function post(path, body, requestEnv = salesEnabledEnv) {
 }
 
 describe('physical count stock movement protection responses', () => {
-  it('blocks cash writes by default before making any Supabase call', async () => {
+  it('blocks cash and purchase payment writes by default before any Supabase call', async () => {
     globalThis.fetch = vi.fn();
-    const response = await post(['cash', 'close'], {}, env);
-    expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe('CASH_WRITES_DISABLED');
+    for (const route of [['cash', 'open'], ['cash', 'movement'], ['cash', 'close'], ['purchases', 'payment']]) {
+      const response = await post(route, {}, env);
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toBe('CASH_WRITES_DISABLED');
+    }
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('blocks inventory and stock-changing purchase writes by default before any Supabase call', async () => {
+    globalThis.fetch = vi.fn();
+    const routes = [
+      ['inventory', 'transfers'], ['inventory', 'adjust'], ['inventory', 'waste'],
+      ['inventory', 'counts'], ['inventory', 'counts', 'lines', 'count'],
+      ['inventory', 'counts', '1', 'close'], ['purchases', 'receive'],
+      ['purchases', 'return'], ['purchases', 'cancel'],
+    ];
+    for (const route of routes) {
+      const response = await post(route, {}, env);
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toBe('INVENTORY_WRITES_DISABLED');
+    }
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -67,7 +86,7 @@ describe('physical count stock movement protection responses', () => {
     const response = await post(['inventory', 'adjust'], {
       payload: { sucursalId: 2, productoId: 8, tipo: 'ENTRADA', cantidad: 1,
         motivo: 'Ajuste de prueba', idempotencyKey: 'adjust-key-123' },
-    });
+    }, inventoryAndCashEnabledEnv);
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe('INVENTORY_COUNT_OPEN');
   });
@@ -95,6 +114,7 @@ describe('Preview health reports the sales write gate', () => {
     expect(previewBody.salesRegistrationEnabled).toBe(false);
     expect(previewBody.returnRegistrationEnabled).toBe(false);
     expect(previewBody.cashWritesEnabled).toBe(false);
+    expect(previewBody.inventoryWritesEnabled).toBe(false);
 
     const productionHost = await onRequest({
       params: { path: ['health'] },
@@ -105,5 +125,6 @@ describe('Preview health reports the sales write gate', () => {
     expect(productionBody).not.toHaveProperty('salesRegistrationEnabled');
     expect(productionBody).not.toHaveProperty('returnRegistrationEnabled');
     expect(productionBody).not.toHaveProperty('cashWritesEnabled');
+    expect(productionBody).not.toHaveProperty('inventoryWritesEnabled');
   });
 });
