@@ -51,6 +51,7 @@ export default function Productos() {
   const [claveTransferencia, setClaveTransferencia] = useState('');
   const [contextoClaveTransferencia, setContextoClaveTransferencia] = useState('');
   const [guardandoTransferencia, setGuardandoTransferencia] = useState(false);
+  const [inventoryWritesEnabled, setInventoryWritesEnabled] = useState(import.meta.env.VITE_AUTH_PROVIDER !== 'supabase');
   const transferenciaEnCurso = useRef(false);
   const [transferencias, setTransferencias] = useState<any[]>([]);
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
@@ -118,6 +119,13 @@ export default function Productos() {
   useEffect(() => {
     recargar();
     recargarTransferencias();
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+      api.get('/edge/health').then(({ data }) => {
+        setInventoryWritesEnabled(data?.previewStagingOnly === false || (data?.previewStagingOnly === true && data?.inventoryWritesEnabled === true));
+      }).catch(() => setInventoryWritesEnabled(false));
+    } else {
+      setInventoryWritesEnabled(true);
+    }
   }, [usuario?.sucursalId]);
 
   const categorias = useMemo(() => ['TODOS', ...Array.from(new Set(productos.map((p) => p.categoria)))], [productos]);
@@ -223,6 +231,7 @@ export default function Productos() {
   }
 
   async function guardarAjuste() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoAjuste?.id) return;
     const cantidad = Number(cantidadAjuste);
     if (!Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000) {
@@ -283,6 +292,7 @@ export default function Productos() {
   }
 
   async function guardarTransferencia() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (transferenciaEnCurso.current || !productoTransferencia?.id || !usuario?.sucursalId) return;
     if (!navigator.onLine) {
       toast.error('Conéctese a Internet para transferir inventario entre sucursales');
@@ -358,6 +368,7 @@ export default function Productos() {
   }
 
   async function guardarTransferenciaVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (transferenciaEnCurso.current || !varianteTransferencia?.id || !usuario?.sucursalId) return;
     const cantidad = Number(cantidadVarianteTransferencia);
     if (!destinoVariante || !Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000 || cantidad > Number(varianteTransferencia.stock || 0)) {
@@ -512,6 +523,7 @@ export default function Productos() {
   }
 
   async function guardarAjusteVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!varianteAjuste?.id || !usuario?.sucursalId) return;
     const cantidad = Number(cantidadAjusteVariante);
     if (!Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000) {
@@ -567,6 +579,7 @@ export default function Productos() {
 
   return (
     <div className="space-y-4">
+      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled && <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">Las escrituras de inventario están deshabilitadas en este Preview. El catálogo sigue disponible; los ajustes y transferencias están bloqueados.</div>}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2">
@@ -626,10 +639,10 @@ export default function Productos() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex items-center justify-center gap-1">
-                      {esAdmin && !p.tieneVariantes && <button onClick={() => abrirAjuste(p)} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" aria-label="Ajustar stock" title="Registrar entrada o salida">
+                      {esAdmin && !p.tieneVariantes && <button onClick={() => abrirAjuste(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" aria-label="Ajustar stock" title="Registrar entrada o salida">
                         <ArrowLeftRight size={14} />
                       </button>}
-                      {!ES_MODO_DEMO && esAdmin && !p.tieneVariantes && (usuario?.sucursales?.length || 0) > 1 && <button onClick={() => abrirTransferencia(p)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" aria-label="Transferir stock" title="Transferir a otra sucursal">
+                      {!ES_MODO_DEMO && esAdmin && !p.tieneVariantes && (usuario?.sucursales?.length || 0) > 1 && <button onClick={() => abrirTransferencia(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" aria-label="Transferir stock" title="Transferir a otra sucursal">
                         <Send size={14} />
                       </button>}
                       {!ES_MODO_DEMO && p.tieneVariantes && <button onClick={() => abrirVariantes(p)} className="p-1.5 rounded hover:bg-indigo-50 text-indigo-700" aria-label="Gestionar variantes" title={p.tieneVariantes ? "Presentaciones y variantes" : "Activar y gestionar variantes"}>
@@ -707,7 +720,7 @@ export default function Productos() {
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setProductoAjuste(null)} className="btn-secundario">Cancelar</button>
-            <button onClick={guardarAjuste} className="btn-primario">Registrar movimiento</button>
+            <button onClick={guardarAjuste} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Registrar movimiento</button>
           </div>
         </div>}
       </Modal>
@@ -720,21 +733,21 @@ export default function Productos() {
           </div>
           <div>
             <label className="label">Sucursal destino</label>
-            <select className="input" disabled={guardandoTransferencia} value={sucursalDestino} onChange={(e) => setSucursalDestino(e.target.value)}>
+            <select className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={sucursalDestino} onChange={(e) => setSucursalDestino(e.target.value)}>
               {(usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
             </select>
           </div>
           <div>
             <label className="label">Cantidad a transferir</label>
-            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} disabled={guardandoTransferencia} className="input" value={cantidadTransferencia} onChange={(e) => setCantidadTransferencia(e.target.value)} placeholder="Ej. 12" />
+            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="input" value={cantidadTransferencia} onChange={(e) => setCantidadTransferencia(e.target.value)} placeholder="Ej. 12" />
           </div>
           <div>
             <label className="label">Motivo *</label>
-            <textarea className="input min-h-20" disabled={guardandoTransferencia} value={motivoTransferencia} onChange={(e) => setMotivoTransferencia(e.target.value)} placeholder="Ej. Reposición de mercadería para el otro local" />
+            <textarea className="input min-h-20" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={motivoTransferencia} onChange={(e) => setMotivoTransferencia(e.target.value)} placeholder="Ej. Reposición de mercadería para el otro local" />
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setProductoTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button>
-            <button onClick={guardarTransferencia} disabled={guardandoTransferencia} className="btn-primario disabled:opacity-50">{guardandoTransferencia ? 'Registrando…' : 'Confirmar transferencia'}</button>
+            <button onClick={guardarTransferencia} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="btn-primario disabled:opacity-50">{guardandoTransferencia ? 'Registrando…' : 'Confirmar transferencia'}</button>
           </div>
         </div>}
       </Modal>
@@ -759,8 +772,8 @@ export default function Productos() {
                 <td className={`p-2 text-right font-semibold ${Number(v.stock || 0) <= Number(v.stockMinimo || 0) ? 'text-red-600' : ''}`}>{Number(v.stock || 0)}</td>
                 <td className="p-2 text-center"><span className={`badge ${v.activo ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{v.activo ? 'Activa' : 'Inactiva'}</span></td>
                 <td className="p-2"><div className="flex justify-center gap-1">
-                  {esAdmin && (usuario?.sucursales?.length||0)>1 && <button onClick={() => abrirTransferenciaVariante(v)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Transferir presentación"><Send size={14}/></button>}
-                  {esAdmin && <button onClick={() => abrirAjusteVariante(v)} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" title="Entrada o salida de stock"><ArrowLeftRight size={14}/></button>}
+                  {esAdmin && (usuario?.sucursales?.length||0)>1 && <button onClick={() => abrirTransferenciaVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Transferir presentación"><Send size={14}/></button>}
+                  {esAdmin && <button onClick={() => abrirAjusteVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" title="Entrada o salida de stock"><ArrowLeftRight size={14}/></button>}
                   {esAdmin && <button onClick={() => editarVariante(v)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Editar variante"><Pencil size={14}/></button>}
                   {esAdmin && <button onClick={() => cambiarEstadoVariante(v)} className="p-1.5 rounded hover:bg-red-50 text-red-600" title={v.activo ? 'Desactivar' : 'Activar'}><Trash2 size={14}/></button>}
                 </div></td>
@@ -773,10 +786,10 @@ export default function Productos() {
       <Modal abierto={!!varianteTransferencia} alCerrar={() => { if (!transferenciaEnCurso.current) setVarianteTransferencia(null); }} titulo={`Transferir presentación${varianteTransferencia ? ` · ${varianteTransferencia.nombre}` : ''}`}>
         {varianteTransferencia && <div className="space-y-4">
           <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="text-gray-500">Origen: {usuario?.sucursalNombre}</div><div className="text-xl font-bold text-primario-700">Disponible: {Number(varianteTransferencia.stock||0)}</div></div>
-          <div><label className="label">Sucursal destino</label><select className="input" disabled={guardandoTransferencia} value={destinoVariante} onChange={(e)=>setDestinoVariante(e.target.value)}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
-          <div><label className="label">Cantidad</label><input className="input" disabled={guardandoTransferencia} type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>setCantidadVarianteTransferencia(e.target.value)} /></div>
-          <div><label className="label">Motivo *</label><textarea className="input min-h-20" disabled={guardandoTransferencia} value={motivoVarianteTransferencia} onChange={(e)=>setMotivoVarianteTransferencia(e.target.value)} placeholder="Reposición de presentación para otro local" /></div>
-          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button><button onClick={guardarTransferenciaVariante} disabled={guardandoTransferencia} className="btn-primario disabled:opacity-50">{guardandoTransferencia?'Registrando…':'Confirmar transferencia'}</button></div>
+          <div><label className="label">Sucursal destino</label><select className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={destinoVariante} onChange={(e)=>setDestinoVariante(e.target.value)}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
+          <div><label className="label">Cantidad</label><input className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>setCantidadVarianteTransferencia(e.target.value)} /></div>
+          <div><label className="label">Motivo *</label><textarea className="input min-h-20" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={motivoVarianteTransferencia} onChange={(e)=>setMotivoVarianteTransferencia(e.target.value)} placeholder="Reposición de presentación para otro local" /></div>
+          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button><button onClick={guardarTransferenciaVariante} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="btn-primario disabled:opacity-50">{guardandoTransferencia?'Registrando…':'Confirmar transferencia'}</button></div>
         </div>}
       </Modal>
 
@@ -798,7 +811,7 @@ export default function Productos() {
           <div><label className="label">Tipo de movimiento</label><select className="input" value={tipoAjusteVariante} onChange={(e) => setTipoAjusteVariante(e.target.value as 'ENTRADA' | 'SALIDA')}><option value="ENTRADA">Entrada / reposición</option><option value="SALIDA">Salida / merma / ajuste</option></select></div>
           <div><label className="label">Cantidad</label><input className="input" type="number" min="0.001" step="0.001" value={cantidadAjusteVariante} onChange={(e) => setCantidadAjusteVariante(e.target.value)}/></div>
           <div><label className="label">Motivo *</label><textarea className="input min-h-20" value={motivoAjusteVariante} onChange={(e) => setMotivoAjusteVariante(e.target.value)} placeholder="Ej. Compra de 10 packs al proveedor"/></div>
-          <div className="flex justify-end gap-2"><button onClick={() => setVarianteAjuste(null)} className="btn-secundario">Cancelar</button><button onClick={guardarAjusteVariante} className="btn-primario">Registrar movimiento</button></div>
+          <div className="flex justify-end gap-2"><button onClick={() => setVarianteAjuste(null)} className="btn-secundario">Cancelar</button><button onClick={guardarAjusteVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Registrar movimiento</button></div>
         </div>}
       </Modal>
 
