@@ -16,7 +16,7 @@ describe('movimientos manuales de caja', () => {
 
   it('distingue el registro confirmado de un fallo al actualizar el historial', () => {
     expect(source).toContain('El movimiento quedó registrado, pero no se pudo actualizar el historial.');
-    expect(source).toMatch(/disabled=\{guardandoMovimiento\}/);
+    expect(source).toContain('disabled={guardandoMovimiento || (ES_SUPABASE_AUTH && !cashWritesEnabled)}');
   });
 });
 
