@@ -27,3 +27,8 @@ test('return search only offers document types accepted by the transactional ret
  assert.match(readSql,/c\.tipo IN \('01','03'\)/);
  assert.doesNotMatch(readSql,/c\.tipo IN \('01','03','NV'\)/);
 });
+
+test('credit note issuance stays unavailable in Supabase Auth until electronic integration exists',()=>{
+ assert.match(page,/d\.notaCreditoId \? <span[\s\S]*?: ES_SUPABASE_AUTH \? <span className="text-xs text-gray-500">Emisión electrónica pendiente de integrar<\/span> : <button[\s\S]*?onClick=\{\(\) => emitirNotaCredito\(d\)\}/);
+ assert.match(page,/async function emitirNotaCredito\(devolucion: Devolucion\)[\s\S]*?api\.post\(\`\/devoluciones\/\$\{devolucion\.id\}\/nota-credito\`\)/);
+});
