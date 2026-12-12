@@ -37,8 +37,12 @@ test('El cobro Supabase permanece bloqueado por defecto hasta habilitación cont
 
 
 test('Venta Rápida bloquea el cobro si la caja está cerrada o ventas Supabase no están habilitadas', () => {
-  assert.ok(source.includes("const ventasSupabaseBloqueadas = !ES_MODO_DEMO &&"));
-  assert.ok(source.includes("import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true'"));
+  assert.ok(source.includes("const esSupabaseVentas = !ES_MODO_DEMO && import.meta.env.VITE_AUTH_PROVIDER === 'supabase';"));
+  assert.ok(source.includes("ventasSupabaseBloqueadas = esSupabaseVentas &&"));
+  assert.ok(source.includes("import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true' || !salesWritesEnabled"));
+  assert.ok(source.includes("api.get('/edge/health')"));
+  assert.ok(source.includes("data?.salesRegistrationEnabled === true"));
+  assert.ok(source.includes("if (activo) setSalesWritesEnabled(false)"));
   assert.ok(source.includes("disabled={!ticketsListos || !cajaAbierta || ventasSupabaseBloqueadas"));
-  assert.ok(source.includes("Cobros Supabase bloqueados hasta completar las pruebas de Staging"));
+  assert.ok(source.includes("Cobros Supabase bloqueados: se requiere habilitación de la aplicación y del servidor de Staging"));
 });
