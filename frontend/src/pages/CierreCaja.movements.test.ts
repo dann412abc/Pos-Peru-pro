@@ -19,3 +19,31 @@ describe('movimientos manuales de caja', () => {
     expect(source).toMatch(/disabled=\{guardandoMovimiento\}/);
   });
 });
+
+describe('bloqueos de caja del Preview', () => {
+  it('consulta la bandera del servidor y falla cerrado si no está disponible', () => {
+    expect(source).toContain("api.get('/edge/health')");
+    expect(source).toContain("data?.cashWritesEnabled === true");
+    expect(source).toContain('catch(() => setCashWritesEnabled(false))');
+    expect(source).toContain('Las escrituras de caja están deshabilitadas en este Preview.');
+  });
+
+  it.each([
+    ['apertura', 'async function abrirCaja()', 'async function registrarMovimientoCaja()'],
+    ['movimiento', 'async function registrarMovimientoCaja()', 'async function cerrarCaja()'],
+    ['cierre', 'async function cerrarCaja()', 'const metodoIcono'],
+  ])('protege el handler de %s antes de escribir', (_operacion, inicio, fin) => {
+    const desde = source.indexOf(inicio);
+    const hasta = source.indexOf(fin, desde + inicio.length);
+    expect(desde).toBeGreaterThanOrEqual(0);
+    expect(hasta).toBeGreaterThan(desde);
+    const handler = source.slice(desde, hasta);
+    expect(handler).toContain('ES_SUPABASE_AUTH && !cashWritesEnabled');
+  });
+
+  it('deshabilita los controles de apertura, movimiento y cierre cuando falta permiso', () => {
+    expect(source).toContain('disabled={ES_SUPABASE_AUTH && !cashWritesEnabled}');
+    expect(source).toContain('disabled={guardandoMovimiento || (ES_SUPABASE_AUTH && !cashWritesEnabled)}');
+    expect(source).toContain("disabled={cargando || efectivoContado === '' || (ES_SUPABASE_AUTH && !cashWritesEnabled)}");
+  });
+});
