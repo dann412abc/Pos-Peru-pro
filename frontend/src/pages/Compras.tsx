@@ -427,7 +427,7 @@ export default function Compras() {
 
   return (
     <div className="space-y-4">
-      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && (!inventoryWritesEnabled || !cashWritesEnabled) && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Las escrituras de compras están deshabilitadas en este Preview. Se pueden consultar los datos; recepción, pagos, devoluciones y anulaciones permanecen bloqueados.</div>}
+      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && (!inventoryWritesEnabled || !cashWritesEnabled) && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Las escrituras de compras, caja o inventario están deshabilitadas en este Preview. La recepción, los pagos, las devoluciones y las anulaciones solo se habilitan cuando el servidor autoriza sus escrituras.</div>}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2"><ShoppingCart size={22} /> Compras y proveedores</h2>
@@ -435,7 +435,7 @@ export default function Compras() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn-secundario flex items-center gap-2" onClick={recargar} disabled={cargando}><RefreshCw size={15} className={cargando ? 'animate-spin' : ''} /> Actualizar</button>
-          {tab === 'compras' && <button className="btn-ambar flex items-center gap-2" onClick={() => { setClaveCompra(`purchase-${crypto.randomUUID()}`); setModalCompra(true); }}><Plus size={16} /> Nueva compra</button>}
+          {tab === 'compras' && <button className="btn-ambar flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" onClick={() => { setClaveCompra(`purchase-${crypto.randomUUID()}`); setModalCompra(true); }} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !purchaseReceiptEnabled}><Plus size={16} /> Nueva compra</button>}
           {tab === 'proveedores' && <button className="btn-ambar flex items-center gap-2" onClick={abrirProveedorNuevo}><Plus size={16} /> Nuevo proveedor</button>}
         </div>
       </div>
