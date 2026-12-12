@@ -12,12 +12,14 @@ const money=(n:number)=>`S/ ${Number(n||0).toLocaleString('es-PE',{minimumFracti
 const qty=(n:number)=>Number(n||0).toLocaleString('es-PE',{maximumFractionDigits:3});
 const motivos:Record<string,string>={VENCIDO:'Producto vencido',DANADO:'Producto dañado',PERDIDA:'Pérdida',CONTAMINACION:'Contaminación',OTRO:'Otro'};
 export default function Mermas(){
- const {usuario}=useAuth();const [lotes,setLotes]=useState<Lote[]>([]);const [historial,setHistorial]=useState<Merma[]>([]);
+ const {usuario}=useAuth();const [lotes,setLotes]=useState<Lote[]>([]);const [historial,setHistorial]=useState<Merma[]>([]);const [inventoryWritesEnabled,setInventoryWritesEnabled]=useState(import.meta.env.VITE_AUTH_PROVIDER !== 'supabase');
  const [loteId,setLoteId]=useState('');const [cantidad,setCantidad]=useState('1');const [motivoTipo,setMotivoTipo]=useState('VENCIDO');const [observacion,setObservacion]=useState('');
  const [cargando,setCargando]=useState(false);const [guardando,setGuardando]=useState(false);const [error,setError]=useState('');const [mermaKey,setMermaKey]=useState(()=>crearClaveIdempotente('merma'));
  const cargar=useCallback(async()=>{if(ES_MODO_DEMO||!usuario?.sucursalId)return;setCargando(true);setError('');try{
   if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
-   const [a,b]=await Promise.all([listarLotesMermaSupabase(Number(usuario.sucursalId)),listarMermasSupabase(Number(usuario.sucursalId))]);
+   const [a,b,health]=await Promise.all([listarLotesMermaSupabase(Number(usuario.sucursalId)),listarMermasSupabase(Number(usuario.sucursalId)),api.get('/edge/health').catch(()=>null)]);
+   const healthData=health?.data;
+   setInventoryWritesEnabled(healthData?.previewStagingOnly===false || (healthData?.previewStagingOnly===true && healthData?.inventoryWritesEnabled===true));
    setLotes(a as Lote[]);setHistorial(b as Merma[]);
   } else {
    const [a,b]=await Promise.all([api.get('/inventario/lotes-disponibles'),api.get('/inventario/mermas')]);
@@ -28,7 +30,7 @@ export default function Mermas(){
  const lote=useMemo(()=>lotes.find(x=>String(x.id)===loteId),[lotes,loteId]);
  const total=useMemo(()=>historial.reduce((a,x)=>a+Number(x.costoTotal||0),0),[historial]);
  async function registrar(e:React.FormEvent){
-  e.preventDefault();if(!lote){toast.error('Selecciona un lote');return;}
+  e.preventDefault();if(import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&!inventoryWritesEnabled){toast.error('El registro de mermas está deshabilitado en este Preview. No se modificó el inventario.');return;}if(!lote){toast.error('Selecciona un lote');return;}
   const n=Number(cantidad);if(!Number.isFinite(n)||n<=0||n>Number(lote.cantidadDisponible)){toast.error('La cantidad debe ser positiva y no superar el saldo del lote');return;}
   if(observacion.trim().length<5){toast.error('Describe el motivo con al menos 5 caracteres');return;}
   if(!window.confirm(`Se descontarán ${qty(n)} unidades del lote ${lote.codigoLote}. Costo estimado de la merma: ${money(n*Number(lote.costoUnitario))}. ¿Confirmas?`))return;
@@ -57,12 +59,13 @@ export default function Mermas(){
   <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
    <form onSubmit={registrar} className="card p-4 space-y-3 xl:col-span-1">
     <h3 className="font-semibold flex items-center gap-2"><AlertTriangle size={18}/> Registrar baja de inventario</h3>
+    {import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&!inventoryWritesEnabled&&<p role="status" className="rounded-lg bg-amber-50 text-amber-800 p-3 text-sm">El registro de mermas está deshabilitado en este Preview. No se modificará el inventario.</p>}
     <div><label className="label">Lote / producto</label><select className="input w-full" value={loteId} onChange={e=>setLoteId(e.target.value)} required><option value="">Seleccionar lote con saldo</option>{lotes.map(x=><option key={x.id} value={x.id}>{x.productoNombre}{x.varianteNombre?` · ${x.varianteNombre}`:''} · Lote ${x.codigoLote} · Disp. ${qty(x.cantidadDisponible)}</option>)}</select></div>
     {lote&&<div className="rounded-lg bg-gray-50 p-3 text-sm space-y-1"><div><b>Disponible:</b> {qty(lote.cantidadDisponible)}</div><div><b>Costo unitario:</b> {money(lote.costoUnitario)}</div><div><b>Vencimiento:</b> {lote.fechaVencimiento?new Date(`${lote.fechaVencimiento}T12:00:00`).toLocaleDateString('es-PE'):'Sin fecha registrada'}</div><div><b>Costo estimado:</b> {money(Number(cantidad||0)*Number(lote.costoUnitario))}</div>{import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&<div className="text-xs text-amber-700 pt-1">La salida se descontará exclusivamente del lote seleccionado. No se utilizarán otros lotes del producto.</div>}</div>}
     <div><label className="label">Cantidad a dar de baja</label><input className="input w-full" type="number" min="0.001" step="0.001" max={lote?.cantidadDisponible} value={cantidad} onChange={e=>setCantidad(e.target.value)} required/></div>
     <div><label className="label">Motivo</label><select className="input w-full" value={motivoTipo} onChange={e=>setMotivoTipo(e.target.value)}>{Object.entries(motivos).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
     <div><label className="label">Observación / sustento</label><textarea className="input w-full min-h-20" maxLength={500} value={observacion} onChange={e=>setObservacion(e.target.value)} placeholder="Ej. Producto vencido detectado durante revisión..." required/></div>
-    <button disabled={guardando||!lote} className="btn-primario w-full flex items-center justify-center gap-2">{guardando?'Registrando…':'Registrar merma'}</button>
+    <button disabled={guardando||!lote||(import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&!inventoryWritesEnabled)} className="btn-primario w-full flex items-center justify-center gap-2">{guardando?'Registrando…':'Registrar merma'}</button>
     <p className="text-xs text-gray-500">En Supabase, la baja se registra en una sola operación: descuenta el stock del lote seleccionado y guarda el historial. La clave se conserva si hay un error para permitir reintentar sin duplicar.</p>
    </form>
    <div className="card p-4 space-y-3 xl:col-span-2">
