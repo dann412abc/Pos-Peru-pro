@@ -8,6 +8,8 @@ import {
   searchSupabaseReturnReceipts,
   fetchSupabaseReturnAvailability,
   registerSupabaseReturn,
+  preflightSupabaseReturn,
+  verifySupabaseReturnsSchema,
 } from './supabaseReturns';
 
 const payload = {
