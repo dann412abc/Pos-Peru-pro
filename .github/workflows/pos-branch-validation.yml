@@ -106,6 +106,9 @@ jobs:
       - name: Validate POS Supabase catalog UI contract
         working-directory: frontend
         run: node --test tests/contracts/pos-supabase-catalog-ui-contract.test.mjs
+      - name: Validate inventory waste Preview write gate
+        working-directory: frontend
+        run: node --test tests/contracts/inventory-waste-write-gate-contract.test.mjs
       - name: Validate independent sidebar and workspace scrolling
         working-directory: frontend
         run: node --test tests/contracts/sidebar-scroll-layout-contract.test.mjs
