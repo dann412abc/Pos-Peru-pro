@@ -46,6 +46,9 @@ export default function Devoluciones() {
   const [referencia, setReferencia] = useState('');
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  const [returnRegistrationEnabled, setReturnRegistrationEnabled] = useState(!ES_SUPABASE_AUTH);
+  const [cashWritesEnabled, setCashWritesEnabled] = useState(!ES_SUPABASE_AUTH);
+  const [inventoryWritesEnabled, setInventoryWritesEnabled] = useState(!ES_SUPABASE_AUTH);
   const [busqueda, setBusqueda] = useState('');
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
 
@@ -68,7 +71,21 @@ export default function Devoluciones() {
     } finally { setCargando(false); }
   }
 
-  useEffect(() => { recargar(); }, [sucursalId]);
+  useEffect(() => {
+    recargar();
+    if (ES_SUPABASE_AUTH) {
+      api.get('/edge/health').then(({ data }) => {
+        const previewPermitido = data?.previewStagingOnly === false;
+        setReturnRegistrationEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.returnRegistrationEnabled === true));
+        setCashWritesEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.cashWritesEnabled === true));
+        setInventoryWritesEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.inventoryWritesEnabled === true));
+      }).catch(() => { setReturnRegistrationEnabled(false); setCashWritesEnabled(false); setInventoryWritesEnabled(false); });
+    } else {
+      setReturnRegistrationEnabled(true);
+      setCashWritesEnabled(true);
+      setInventoryWritesEnabled(true);
+    }
+  }, [sucursalId]);
 
   async function seleccionarVenta(id: string) {
     setVentaId(id);
@@ -106,6 +123,11 @@ export default function Devoluciones() {
   }, [disponibilidad, lineasElegidas]);
   const creditoAplicado = Math.min(totalDevolucion, Number(disponibilidad?.cuentaCredito?.saldoPendiente || 0));
   const reembolso = round2(totalDevolucion - creditoAplicado);
+  const puedeRegistrarDevolucion = !ES_SUPABASE_AUTH || (
+    returnRegistrationEnabled &&
+    (reembolso <= 0 || cashWritesEnabled) &&
+    (!lineasElegidas.some((linea) => linea.reingresarStock) || inventoryWritesEnabled)
+  );
 
   const ventasFiltradas = useMemo(() => ventas.slice(0, 100), [ventas]);
 
@@ -128,6 +150,7 @@ export default function Devoluciones() {
   }
 
   async function registrarDevolucion() {
+    if (ES_SUPABASE_AUTH && !puedeRegistrarDevolucion) { toast.error('Las escrituras necesarias para esta devolución están deshabilitadas en este Preview.'); return; }
     if (!disponibilidad || !lineasElegidas.length) { toast.error('Seleccione las cantidades que se devolverán'); return; }
     if (motivo.trim().length < 5) { toast.error('Indique un motivo de al menos 5 caracteres'); return; }
     if (reembolso > 0 && ['YAPE', 'PLIN'].includes(medio) && !referencia.trim()) {
@@ -193,6 +216,7 @@ export default function Devoluciones() {
 
   return (
     <div className="space-y-4">
+      {ES_SUPABASE_AUTH && (!returnRegistrationEnabled || !cashWritesEnabled || !inventoryWritesEnabled) && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Las escrituras de devoluciones, caja o inventario están deshabilitadas en este Preview. Puedes consultar el historial; las acciones que requieren esas escrituras están bloqueadas.</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2"><RotateCcw size={22} /> Devoluciones de clientes</h2>
@@ -200,7 +224,7 @@ export default function Devoluciones() {
         </div>
         <div className="flex gap-2">
           <button className="btn-secundario flex items-center gap-2" onClick={recargar} disabled={cargando}><RefreshCw size={15} className={cargando ? 'animate-spin' : ''} /> Actualizar</button>
-          <button className="btn-ambar flex items-center gap-2" onClick={() => setMostrarFormulario((v) => !v)}><RotateCcw size={16} /> Nueva devolución</button>
+          <button className="btn-ambar flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" onClick={() => setMostrarFormulario((v) => !v)} disabled={ES_SUPABASE_AUTH && !returnRegistrationEnabled}><RotateCcw size={16} /> Nueva devolución</button>
         </div>
       </div>
 
@@ -237,7 +261,7 @@ export default function Devoluciones() {
               <thead><tr className="text-left border-b text-gray-500"><th className="py-2">Producto</th><th>Vendida</th><th>Devuelta</th><th>Disponible</th><th>Cantidad a devolver</th><th>Reingresar</th></tr></thead>
               <tbody>{disponibilidad.lineas.map((l) => {
                 const id = Number(l.comprobanteLineaId); const state = seleccion[id]; const max = Number(l.cantidadDisponible);
-                return <tr key={id} className="border-b border-gray-100"><td className="py-3"><div className="font-medium">{l.productoNombre}</div><div className="text-xs text-gray-500">{l.codigo}</div></td><td>{Number(l.cantidadOriginal)}</td><td>{Number(l.cantidadDevuelta)}</td><td>{max}</td><td><input className="input w-28" type="number" min="0" max={max} step="0.001" disabled={max <= 0} value={state?.cantidad || ''} onChange={(e) => actualizarLinea(id, { cantidad: Math.min(max, Math.max(0, Number(e.target.value) || 0)) })} /></td><td><label className="inline-flex items-center gap-2"><input type="checkbox" checked={!!state?.reingresarStock} onChange={(e) => actualizarLinea(id, { reingresarStock: e.target.checked })} /> Sí</label></td></tr>;
+                return <tr key={id} className="border-b border-gray-100"><td className="py-3"><div className="font-medium">{l.productoNombre}</div><div className="text-xs text-gray-500">{l.codigo}</div></td><td>{Number(l.cantidadOriginal)}</td><td>{Number(l.cantidadDevuelta)}</td><td>{max}</td><td><input className="input w-28" type="number" min="0" max={max} step="0.001" disabled={max <= 0} value={state?.cantidad || ''} onChange={(e) => actualizarLinea(id, { cantidad: Math.min(max, Math.max(0, Number(e.target.value) || 0)) })} /></td><td><label className="inline-flex items-center gap-2"><input type="checkbox" checked={!!state?.reingresarStock} disabled={ES_SUPABASE_AUTH && !inventoryWritesEnabled} onChange={(e) => actualizarLinea(id, { reingresarStock: e.target.checked })} /> Sí</label></td></tr>;
               })}</tbody>
             </table>
           </div>
@@ -252,7 +276,7 @@ export default function Devoluciones() {
           </div>}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t pt-4">
             <div className="text-xs text-gray-500">Se registrará una salida en caja por el importe reembolsado. El ajuste del crédito reduce la cuenta pendiente del cliente.</div>
-            <button className="btn-ambar flex items-center justify-center gap-2" onClick={registrarDevolucion} disabled={guardando || totalDevolucion <= 0 || !lineasElegidas.length}><CheckCircle2 size={16} /> {guardando ? 'Registrando...' : 'Confirmar devolución'}</button>
+            <button className="btn-ambar flex items-center justify-center gap-2" onClick={registrarDevolucion} disabled={guardando || !puedeRegistrarDevolucion || totalDevolucion <= 0 || !lineasElegidas.length}><CheckCircle2 size={16} /> {guardando ? 'Registrando...' : 'Confirmar devolución'}</button>
           </div>
         </>}
       </div>}
