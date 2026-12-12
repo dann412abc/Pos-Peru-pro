@@ -82,6 +82,7 @@ export async function onRequest({ request, env, params }) {
       requiredPreviewProject: isPreview ? 'Controla-Ventas-Staging' : undefined,
       salesRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_SALES_ENABLED === 'true' : undefined,
       returnRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_RETURNS_ENABLED === 'true' : undefined,
+      cashWritesEnabled: isPreview ? edgeEnv.SUPABASE_CASH_WRITES_ENABLED === 'true' : undefined,
     }, previewSupabaseReady ? 200 : 503);
   }
   // A Pages Preview must never authenticate against the production Supabase project.
@@ -405,6 +406,12 @@ export async function onRequest({ request, env, params }) {
 
   // Ciclo de caja Supabase: cada operación usa una RPC estrecha y auth.uid() en SQL.
   if (request.method === 'POST' && ['cash/open','cash/movement','cash/close'].includes(route)) {
+    if (edgeEnv.SUPABASE_CASH_WRITES_ENABLED !== 'true') {
+      return json({
+        error: 'CASH_WRITES_DISABLED',
+        message: 'Las operaciones de caja Supabase están deshabilitadas en este entorno.',
+      }, 409);
+    }
     const token = getBearer(request);
     if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
     let body;
