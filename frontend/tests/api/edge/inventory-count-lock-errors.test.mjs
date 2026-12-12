@@ -2,13 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { onRequest } from '../../../functions/api/edge/[[path]].js';
 
 const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'public-anon' };
+const salesEnabledEnv = { ...env, SUPABASE_SALES_ENABLED: 'true' };
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; vi.restoreAllMocks(); });
 
-async function post(path, body) {
+async function post(path, body, requestEnv = salesEnabledEnv) {
   return onRequest({
     params: { path },
-    env,
+    env: requestEnv,
     request: new Request('https://pos.test/api/edge/' + path.join('/'), {
       method: 'POST',
       headers: { authorization: 'Bearer signed-user-token', 'content-type': 'application/json' },
@@ -18,6 +19,15 @@ async function post(path, body) {
 }
 
 describe('physical count stock movement protection responses', () => {
+  it('blocks sales by default before making any Supabase call', async () => {
+    globalThis.fetch = vi.fn();
+    const response = await post(['sales', 'register'], {
+      payload: { sucursalId: 2, idempotencyKey: 'sale-key-789', lineas: [{}], pagos: [{}] },
+    }, env);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('SALES_REGISTER_DISABLED');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
   it('returns a clear 409 when a sale is blocked by an open physical count', async () => {
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
       code: '55000',
