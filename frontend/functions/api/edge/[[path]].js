@@ -80,6 +80,7 @@ export async function onRequest({ request, env, params }) {
       previewStagingOnly: isPreview,
       previewProjectReady: previewSupabaseReady,
       requiredPreviewProject: isPreview ? 'Controla-Ventas-Staging' : undefined,
+      salesRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_SALES_ENABLED === 'true' : undefined,
     }, previewSupabaseReady ? 200 : 503);
   }
   // A Pages Preview must never authenticate against the production Supabase project.
