@@ -53,7 +53,7 @@ describe('tickets guardados y barrera de cobro Supabase', () => {
     const inicio = source.indexOf('async function cobrar()');
     const fin = source.indexOf('return (', inicio);
     const cobrar = source.slice(inicio, fin);
-    const bloqueo = cobrar.indexOf("if (esSupabase && import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true')");
+    const bloqueo = cobrar.indexOf("if (esSupabaseVentas && (import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true' || !salesWritesEnabled))");
     const rpcVenta = cobrar.indexOf('crearVentaSupabase(');
     const ventaHeredada = cobrar.indexOf('api.post(');
     expect(bloqueo).toBeGreaterThan(-1);
