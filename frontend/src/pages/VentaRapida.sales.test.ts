@@ -19,6 +19,21 @@ describe('tickets guardados y barrera de cobro Supabase', () => {
     expect(source).toMatch(/VITE_SUPABASE_SALES_ENABLED !== 'true'/);
   });
 
+  it('requiere permiso de escritura del servidor y falla cerrado si salud no responde', () => {
+    expect(source).toMatch(/api\.get\('\/edge\/health'\)/);
+    expect(source).toMatch(/data\?\.salesRegistrationEnabled === true/);
+    expect(source).toMatch(/catch\(\(\) => \{\s*if \(activo\) setSalesWritesEnabled\(false\)/);
+    expect(source).toMatch(/ventasSupabaseBloqueadas = esSupabaseVentas/);
+    expect(source).toMatch(/disabled=\{!ticketsListos \|\| !cajaAbierta \|\| ventasSupabaseBloqueadas/);
+    const inicio = source.indexOf('async function cobrar()');
+    const fin = source.indexOf('return (', inicio);
+    const cobrar = source.slice(inicio, fin);
+    const permiso = cobrar.indexOf('!salesWritesEnabled');
+    const primerEscritor = cobrar.indexOf('crearVentaSupabase(');
+    expect(permiso).toBeGreaterThan(-1);
+    expect(primerEscritor).toBeGreaterThan(permiso);
+  });
+
   it('protege contra doble clic y conserva carrito si RPC falla', () => {
     expect(source).toMatch(/if \(cobroEnCurso\.current\) return/);
     expect(source).toMatch(/cobroEnCurso\.current = false/);
