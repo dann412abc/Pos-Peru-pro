@@ -42,3 +42,23 @@ describe('transferencias de inventario: reintentos seguros', () => {
     expect(abrirVariante).toMatch(/if \(contexto !== contextoClaveVarianteTransferencia \|\| !claveVarianteTransferencia\) \{[\s\S]*setCantidadVarianteTransferencia\(''\);[\s\S]*\}\s*setVarianteTransferencia\(v\);/);
   });
 });
+
+describe('bloqueo de ajustes y transferencias de inventario en Preview', () => {
+  it('espera la confirmación del estado de salud y protege los cuatro escritores', () => {
+    expect(source).toContain("api.get('/edge/health')");
+    expect(source).toContain('data?.inventoryWritesEnabled === true');
+    for (const [inicio, fin] of [
+      ['async function guardarAjuste()', 'function nuevaClaveTransferencia()'],
+      ['async function guardarTransferencia()', 'function abrirTransferenciaVariante('],
+      ['async function guardarTransferenciaVariante()', 'async function abrirVariantes('],
+      ['async function guardarAjusteVariante()', 'async function eliminar('],
+    ]) {
+      expect(bloqueEntre(inicio, fin)).toContain("if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)");
+    }
+    expect(source).toContain('abrirAjuste(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('abrirTransferencia(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('abrirTransferenciaVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('abrirAjusteVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER');
+    expect(source).toContain('Las escrituras de inventario están deshabilitadas en este Preview.');
+  });
+});
