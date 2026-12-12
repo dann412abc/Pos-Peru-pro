@@ -33,4 +33,17 @@ describe('tickets guardados y barrera de cobro Supabase', () => {
     expect(cobro).toMatch(/setLineas\(\[\]\)/);
     expect(source).toMatch(/limpiarClaveVentaSupabase\(storageScope\)/);
   });
+
+  it('detiene el handler antes de cualquier escritor cuando el feature flag está apagado', () => {
+    const inicio = source.indexOf('async function cobrar()');
+    const fin = source.indexOf('return (', inicio);
+    const cobrar = source.slice(inicio, fin);
+    const bloqueo = cobrar.indexOf("if (esSupabase && import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true')");
+    const rpcVenta = cobrar.indexOf('crearVentaSupabase(');
+    const ventaHeredada = cobrar.indexOf('api.post(');
+    expect(bloqueo).toBeGreaterThan(-1);
+    expect(rpcVenta).toBeGreaterThan(bloqueo);
+    expect(ventaHeredada).toBeGreaterThan(rpcVenta);
+  });
+
 });
