@@ -39,6 +39,8 @@ describe('bloqueos de escritura del módulo de compras en Preview', () => {
     expect(source).toContain('Guardar y recibir compra');
     expect(source).toContain('disabled={guardandoCompra || (import.meta.env.VITE_AUTH_PROVIDER');
     expect(source).toContain('!purchaseReceiptEnabled}>Anular compra');
-    expect(source).toContain('Las escrituras de compras están deshabilitadas en este Preview.');
+    expect(source).toContain('Las escrituras de compras, caja o inventario están deshabilitadas en este Preview.');
+    expect(source).toContain('>Nueva compra</button>}');
+    expect(source).toContain('disabled={import.meta.env.VITE_AUTH_PROVIDER === \'supabase\' && !purchaseReceiptEnabled}><Plus size={16} /> Nueva compra');
   });
 });
