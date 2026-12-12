@@ -83,6 +83,7 @@ export async function onRequest({ request, env, params }) {
       salesRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_SALES_ENABLED === 'true' : undefined,
       returnRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_RETURNS_ENABLED === 'true' : undefined,
       cashWritesEnabled: isPreview ? edgeEnv.SUPABASE_CASH_WRITES_ENABLED === 'true' : undefined,
+      inventoryWritesEnabled: isPreview ? edgeEnv.SUPABASE_INVENTORY_WRITES_ENABLED === 'true' : undefined,
     }, previewSupabaseReady ? 200 : 503);
   }
   // A Pages Preview must never authenticate against the production Supabase project.
@@ -95,6 +96,18 @@ export async function onRequest({ request, env, params }) {
     }, 503);
   }
   if (!supabase) return json({ error: 'SUPABASE_CONFIGURATION_MISSING', message: 'Configura SUPABASE_URL y SUPABASE_ANON_KEY en Cloudflare.' }, 503);
+
+  const stockWriteRoute = request.method === 'POST' && (
+    ['inventory/transfers','inventory/adjust','inventory/waste','purchases/receive','purchases/return','purchases/cancel'].includes(route) ||
+    route === 'inventory/counts' || route.startsWith('inventory/counts/')
+  );
+  if (stockWriteRoute && edgeEnv.SUPABASE_INVENTORY_WRITES_ENABLED !== 'true') {
+    return json({
+      error: 'INVENTORY_WRITES_DISABLED',
+      message: 'Los cambios de inventario Supabase están deshabilitados en este entorno.',
+    }, 409);
+  }
+
 
 
   // Dashboard gerencial: lecturas agregadas por una RPC invoker, usando el JWT
@@ -405,7 +418,7 @@ export async function onRequest({ request, env, params }) {
   }
 
   // Ciclo de caja Supabase: cada operación usa una RPC estrecha y auth.uid() en SQL.
-  if (request.method === 'POST' && ['cash/open','cash/movement','cash/close'].includes(route)) {
+  if (request.method === 'POST' && ['cash/open','cash/movement','cash/close','purchases/payment','purchases/receive','purchases/return','purchases/cancel'].includes(route)) {
     if (edgeEnv.SUPABASE_CASH_WRITES_ENABLED !== 'true') {
       return json({
         error: 'CASH_WRITES_DISABLED',
