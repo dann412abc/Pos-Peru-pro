@@ -25,6 +25,6 @@ describe('conteos físicos sin guardar', () => {
 
   it('permite cerrar solo con todos los conteos persistidos y sin cambios pendientes', () => {
     expect(page).toContain('if(lineasSinGuardar.length)');
-    expect(page).toMatch(/disabled=\{cargando\|\|contadas!==lineas\.length\|\|lineasSinGuardar\.length>0\}/);
+    expect(page).toMatch(/disabled=\{cargando\|\|contadas!==lineas\.length\|\|lineasSinGuardar\.length>0\|\|\(ES_SUPABASE&&!inventoryWritesEnabled\)\}/);
   });
 });
