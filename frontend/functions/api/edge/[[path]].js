@@ -81,6 +81,7 @@ export async function onRequest({ request, env, params }) {
       previewProjectReady: previewSupabaseReady,
       requiredPreviewProject: isPreview ? 'Controla-Ventas-Staging' : undefined,
       salesRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_SALES_ENABLED === 'true' : undefined,
+      returnRegistrationEnabled: isPreview ? edgeEnv.SUPABASE_RETURNS_ENABLED === 'true' : undefined,
     }, previewSupabaseReady ? 200 : 503);
   }
   // A Pages Preview must never authenticate against the production Supabase project.
@@ -991,6 +992,14 @@ export async function onRequest({ request, env, params }) {
 
   // Registro transaccional de devolución de venta. La RPC deriva usuario/empresa desde auth.uid().
   if (request.method === 'POST' && route === 'returns/register') {
+    // Las devoluciones también escriben inventario y caja; bloquear direct calls
+    // hasta habilitación explícita del entorno de pruebas.
+    if (edgeEnv.SUPABASE_RETURNS_ENABLED !== 'true') {
+      return json({
+        error: 'RETURN_REGISTER_DISABLED',
+        message: 'El registro de devoluciones Supabase está deshabilitado en este entorno.',
+      }, 409);
+    }
     const token = getBearer(request);
     if (!token) return json({ error: 'UNAUTHORIZED', message: 'Falta la sesión Bearer de Supabase.' }, 401);
     let body;
