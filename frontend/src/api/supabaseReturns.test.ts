@@ -99,6 +99,8 @@ describe('adaptador de devoluciones Supabase', () => {
 });
 
   it('prevalida una devolución por RPC de solo diagnóstico sin llamar la ruta transaccional', async () => {
+    get.mockReset();
+    post.mockReset();
     post.mockResolvedValue({ data: {
       ok: true,
       duplicado: false,
@@ -122,6 +124,8 @@ describe('adaptador de devoluciones Supabase', () => {
   });
 
   it('diagnostica el esquema sin habilitar el registro transaccional', async () => {
+    get.mockReset();
+    post.mockReset();
     post.mockResolvedValueOnce({ data: {
       ok: true,
       faltantes: [],
