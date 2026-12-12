@@ -62,9 +62,10 @@ export default function VentaRapida() {
   const [pagos, setPagos] = useState<PagoLinea[]>([{ metodo: 'EFECTIVO', monto: 0, montoRecibido: 0, vuelto: 0 }]);
   const [fechaVencimiento, setFechaVencimiento] = useState(() => sumarDiasFecha(fechaLimaHoy(), 30));
   const [cajaAbierta, setCajaAbierta] = useState(false);
-  const ventasSupabaseBloqueadas = !ES_MODO_DEMO &&
-    import.meta.env.VITE_AUTH_PROVIDER === 'supabase' &&
-    import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true';
+  const esSupabaseVentas = !ES_MODO_DEMO && import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+  const [salesWritesEnabled, setSalesWritesEnabled] = useState(!esSupabaseVentas);
+  const ventasSupabaseBloqueadas = esSupabaseVentas &&
+    (import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true' || !salesWritesEnabled);
   const [config, setConfig] = useState<ConfigEmpresa | null>(null);
   const [ventaTicket, setVentaTicket] = useState<Venta | null>(null);
   const [procesando, setProcesando] = useState(false);
@@ -83,6 +84,22 @@ export default function VentaRapida() {
   const [variantesDisponibles, setVariantesDisponibles] = useState<any[]>([]);
   const [cargandoVariantes, setCargandoVariantes] = useState(false);
   const cobroEnCurso = useRef(false);
+
+  useEffect(() => {
+    if (!esSupabaseVentas) {
+      setSalesWritesEnabled(true);
+      return;
+    }
+    let activo = true;
+    api.get('/edge/health')
+      .then(({ data }) => {
+        if (activo) setSalesWritesEnabled(data?.salesRegistrationEnabled === true);
+      })
+      .catch(() => {
+        if (activo) setSalesWritesEnabled(false);
+      });
+    return () => { activo = false; };
+  }, [esSupabaseVentas, usuario?.sucursalId]);
 
   // En producción, el servidor es la fuente de verdad. IndexedDB conserva una caché para lectura y cola offline.
   useEffect(() => {
@@ -555,6 +572,10 @@ export default function VentaRapida() {
   // --- Cobrar ---
   async function cobrar() {
     if (!ticketsListos || ticketScopeCargado.current !== ticketScope) { toast.error('Espere a que se carguen los tickets de esta sucursal.'); return; }
+    if (esSupabaseVentas && (import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true' || !salesWritesEnabled)) {
+      toast.error('El servidor mantiene bloqueado el registro de ventas en este entorno.');
+      return;
+    }
     if (recuperacionPendiente) { toast.error('Primero verifique el cobro pendiente antes de iniciar otra venta.'); return; }
     if (!ES_MODO_DEMO && import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && usuario?.id) {
       const storageKey = `${usuario.id}:${Number(usuario.sucursalId)}`;
@@ -614,7 +635,7 @@ export default function VentaRapida() {
     try {
       const sucursalId = Number(usuario?.sucursalId);
       const esSupabase = !ES_MODO_DEMO && import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
-      if (esSupabase && import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true') {
+      if (esSupabase && (import.meta.env.VITE_SUPABASE_SALES_ENABLED !== 'true' || !salesWritesEnabled)) {
         throw new Error('El registro transaccional Supabase está preparado, pero sigue bloqueado hasta completar las pruebas de staging y habilitar VITE_SUPABASE_SALES_ENABLED.');
       }
       let clienteIdVenta = cliente.id ? Number(cliente.id) : 0;
@@ -1061,7 +1082,7 @@ export default function VentaRapida() {
 
         {ventasSupabaseBloqueadas && (
           <div role="status" className="text-xs text-amber-700 text-center mt-2 font-medium">
-            Cobros Supabase bloqueados hasta completar las pruebas de Staging
+            Cobros Supabase bloqueados: se requiere habilitación de la aplicación y del servidor de Staging
           </div>
         )}
       </div>
