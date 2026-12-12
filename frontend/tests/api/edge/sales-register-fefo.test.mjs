@@ -37,3 +37,14 @@ test('sale recovery validation allows repeated product lines but constrains docu
   assert.match(edge,/payload\.pagos\.length > 5/);
   assert.doesNotMatch(edge,/new Set\(payload\.lineas\.map\(line => `\$\{line\.productoId\}/);
 });
+
+test('sales register is closed by default at the server before reaching Supabase',()=>{
+  const start=edge.indexOf("if (request.method === 'POST' && route === 'sales/register')");
+  const end=edge.indexOf("if (request.method === 'POST' && route === 'returns/register')",start);
+  const route=edge.slice(start,end);
+  const gate=route.indexOf("if (edgeEnv.SUPABASE_SALES_ENABLED !== 'true')");
+  const auth=route.indexOf("const token = getBearer(request)");
+  const writer=route.indexOf("pos_registrar_venta_fefo_auth");
+  assert.ok(gate >= 0 && gate < auth && gate < writer);
+  assert.match(route,/SALES_REGISTER_DISABLED/);
+});
