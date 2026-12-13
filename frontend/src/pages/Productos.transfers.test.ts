@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const source = readFileSync(resolve(process.cwd(), 'src/pages/Productos.tsx'), 'utf8');
+const mermasSource = readFileSync(resolve(process.cwd(), 'src/pages/Mermas.tsx'), 'utf8');
+const conteoSource = readFileSync(resolve(process.cwd(), 'src/pages/ConteoFisico.tsx'), 'utf8');
 
 function bloqueEntre(inicio: string, fin: string): string {
   const desde = source.indexOf(inicio);
@@ -68,6 +70,41 @@ describe('catálogo de productos en modo solo lectura cuando inventario está bl
     expect(source).toContain('onClick={guardarVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER');
     expect(source).toContain('onClick={guardar} disabled={import.meta.env.VITE_AUTH_PROVIDER');
     expect(source).toContain('el catálogo es de solo lectura');
+  });
+});
+
+describe('bloqueo de mermas y conteo físico en Preview', () => {
+  it('Mermas exige permiso del servidor y detiene el registro antes del escritor', () => {
+    expect(mermasSource).toContain("api.get('/edge/health').catch(()=>null)");
+    expect(mermasSource).toContain('healthData?.inventoryWritesEnabled===true');
+    const inicio = mermasSource.indexOf('async function registrar(');
+    const fin = mermasSource.indexOf('function exportar()', inicio);
+    const handler = mermasSource.slice(inicio, fin);
+    const bloqueo = handler.indexOf("import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&!inventoryWritesEnabled");
+    expect(bloqueo).toBeGreaterThanOrEqual(0);
+    expect(handler.indexOf('registrarMermaSupabase(')).toBeGreaterThan(bloqueo);
+    expect(handler.indexOf("api.post('/inventario/mermas'")).toBeGreaterThan(bloqueo);
+    expect(mermasSource).toContain("!lote||(import.meta.env.VITE_AUTH_PROVIDER === 'supabase'&&!inventoryWritesEnabled)");
+  });
+
+  it('Conteo físico bloquea abrir, guardar y cerrar si no puede verificar el permiso', () => {
+    expect(conteoSource).toContain("api.get('/edge/health').catch(()=>null)");
+    expect(conteoSource).toContain('data?.inventoryWritesEnabled===true');
+    for (const [inicio, fin, escritor] of [
+      ['async function abrir()', 'async function guardar(', 'abrirConteoFisicoSupabase('],
+      ['async function guardar(linea:Linea)', 'async function cerrar()', 'contarLineaFisicaSupabase('],
+      ['async function cerrar()', 'function exportar()', 'cerrarConteoFisicoSupabase('],
+    ]) {
+      const desde = conteoSource.indexOf(inicio);
+      const hasta = conteoSource.indexOf(fin, desde + inicio.length);
+      expect(desde).toBeGreaterThanOrEqual(0);
+      expect(hasta).toBeGreaterThan(desde);
+      const handler = conteoSource.slice(desde, hasta);
+      expect(handler).toContain('ES_SUPABASE&&!inventoryWritesEnabled');
+      expect(handler.indexOf(escritor)).toBeGreaterThan(handler.indexOf('ES_SUPABASE&&!inventoryWritesEnabled'));
+    }
+    expect(conteoSource).toContain('(ES_SUPABASE&&!inventoryWritesEnabled)');
+    expect(conteoSource).toContain('no se abrirán ni guardarán conteos');
   });
 });
 
