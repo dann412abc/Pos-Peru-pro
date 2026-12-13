@@ -23,7 +23,7 @@ export class Cliente {
   nombre: string;
 
   @Column({ type: 'varchar', length: 300, nullable: true })
-  direccion: string;
+  direccion: string | null;
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   telefono: string;

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { api, ES_MODO_DEMO, ES_SUPABASE_AUTH } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatearMoneda } from '../utils/igv';
+import { fetchSupabaseReturns, searchSupabaseReturnReceipts, fetchSupabaseReturnAvailability, registerSupabaseReturn } from '../api/supabaseReturns';
 
 type VentaResumen = {
   id: number; tipo: string; serie: string; correlativo: number; total: number | string;
@@ -45,13 +46,20 @@ export default function Devoluciones() {
   const [referencia, setReferencia] = useState('');
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  const [returnRegistrationEnabled, setReturnRegistrationEnabled] = useState(!ES_SUPABASE_AUTH);
+  const [cashWritesEnabled, setCashWritesEnabled] = useState(!ES_SUPABASE_AUTH);
+  const [inventoryWritesEnabled, setInventoryWritesEnabled] = useState(!ES_SUPABASE_AUTH);
   const [busqueda, setBusqueda] = useState('');
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
 
   async function recargar() {
-    if (ES_MODO_DEMO || ES_SUPABASE_AUTH || !sucursalId) return;
+    if (ES_MODO_DEMO || !sucursalId) return;
     setCargando(true);
     try {
+      if (ES_SUPABASE_AUTH) {
+        setDevoluciones(await fetchSupabaseReturns(sucursalId) as Devolucion[]);
+        return;
+      }
       const [rVentas, rDevoluciones] = await Promise.all([
         api.get('/ventas', { params: { sucursalId } }),
         api.get('/devoluciones', { params: { sucursalId } }),
@@ -59,11 +67,25 @@ export default function Devoluciones() {
       setVentas((rVentas.data || []).filter((v: VentaResumen) => ['01', '03'].includes(v.tipo) && v.estado !== 'ANULADA'));
       setDevoluciones(rDevoluciones.data || []);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'No se pudo cargar el historial de devoluciones');
+      toast.error(error?.response?.data?.message || error?.message || 'No se pudo cargar el historial de devoluciones');
     } finally { setCargando(false); }
   }
 
-  useEffect(() => { if (!ES_SUPABASE_AUTH) recargar(); }, [sucursalId]);
+  useEffect(() => {
+    recargar();
+    if (ES_SUPABASE_AUTH) {
+      api.get('/edge/health').then(({ data }) => {
+        const previewPermitido = data?.previewStagingOnly === false;
+        setReturnRegistrationEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.returnRegistrationEnabled === true));
+        setCashWritesEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.cashWritesEnabled === true));
+        setInventoryWritesEnabled(previewPermitido || (data?.previewStagingOnly === true && data?.inventoryWritesEnabled === true));
+      }).catch(() => { setReturnRegistrationEnabled(false); setCashWritesEnabled(false); setInventoryWritesEnabled(false); });
+    } else {
+      setReturnRegistrationEnabled(true);
+      setCashWritesEnabled(true);
+      setInventoryWritesEnabled(true);
+    }
+  }, [sucursalId]);
 
   async function seleccionarVenta(id: string) {
     setVentaId(id);
@@ -71,10 +93,12 @@ export default function Devoluciones() {
     setSeleccion({});
     if (!id) return;
     try {
-      const r = await api.get(`/devoluciones/ventas/${id}/disponibilidad`);
-      setDisponibilidad(r.data);
+      const data = ES_SUPABASE_AUTH
+        ? await fetchSupabaseReturnAvailability(Number(id))
+        : (await api.get(`/devoluciones/ventas/${id}/disponibilidad`)).data;
+      setDisponibilidad(data);
       const inicial: Record<number, LineaSeleccion> = {};
-      (r.data.lineas || []).forEach((l: LineaDisponible) => {
+      (data.lineas || []).forEach((l: LineaDisponible) => {
         inicial[Number(l.comprobanteLineaId)] = {
           comprobanteLineaId: Number(l.comprobanteLineaId), cantidad: 0, reingresarStock: true,
         };
@@ -99,6 +123,11 @@ export default function Devoluciones() {
   }, [disponibilidad, lineasElegidas]);
   const creditoAplicado = Math.min(totalDevolucion, Number(disponibilidad?.cuentaCredito?.saldoPendiente || 0));
   const reembolso = round2(totalDevolucion - creditoAplicado);
+  const puedeRegistrarDevolucion = !ES_SUPABASE_AUTH || (
+    returnRegistrationEnabled &&
+    (reembolso <= 0 || cashWritesEnabled) &&
+    (!lineasElegidas.some((linea) => linea.reingresarStock) || inventoryWritesEnabled)
+  );
 
   const ventasFiltradas = useMemo(() => ventas.slice(0, 100), [ventas]);
 
@@ -107,8 +136,10 @@ export default function Devoluciones() {
     if (q.length < 2) { await recargar(); return; }
     setCargando(true);
     try {
-      const response = await api.get('/devoluciones/ventas/buscar', { params: { q, sucursalId } });
-      setVentas((response.data || []).filter((v: VentaResumen) => ['01', '03'].includes(v.tipo) && v.estado !== 'ANULADA'));
+      const response = ES_SUPABASE_AUTH
+        ? await searchSupabaseReturnReceipts(q, sucursalId)
+        : (await api.get('/devoluciones/ventas/buscar', { params: { q, sucursalId } })).data;
+      setVentas((response || []).filter((v: VentaResumen) => ['01', '03'].includes(v.tipo) && v.estado !== 'ANULADA'));
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'No se pudo buscar el comprobante');
     } finally { setCargando(false); }
@@ -119,6 +150,7 @@ export default function Devoluciones() {
   }
 
   async function registrarDevolucion() {
+    if (ES_SUPABASE_AUTH && !puedeRegistrarDevolucion) { toast.error('Las escrituras necesarias para esta devolución están deshabilitadas en este Preview.'); return; }
     if (!disponibilidad || !lineasElegidas.length) { toast.error('Seleccione las cantidades que se devolverán'); return; }
     if (motivo.trim().length < 5) { toast.error('Indique un motivo de al menos 5 caracteres'); return; }
     if (reembolso > 0 && ['YAPE', 'PLIN'].includes(medio) && !referencia.trim()) {
@@ -151,7 +183,11 @@ export default function Devoluciones() {
     }
     setGuardando(true);
     try {
-      await api.post(`/devoluciones/ventas/${disponibilidad.comprobante.id}`, { ...operacion.payload, idempotencyKey: operacion.clave });
+      if (ES_SUPABASE_AUTH) {
+        await registerSupabaseReturn(disponibilidad.comprobante.id, { ...operacion.payload, idempotencyKey: operacion.clave });
+      } else {
+        await api.post(`/devoluciones/ventas/${disponibilidad.comprobante.id}`, { ...operacion.payload, idempotencyKey: operacion.clave });
+      }
       localStorage.removeItem(claveStorage);
       toast.success('Devolución registrada correctamente');
       setVentaId(''); setDisponibilidad(null); setSeleccion({}); setMotivo(''); setReferencia('');
@@ -159,6 +195,7 @@ export default function Devoluciones() {
       await recargar();
     } catch (error: any) {
       const status = Number(error?.response?.status || 0);
+      // Solo conservamos la clave ante timeout/5xx u otra respuesta ambigua; los 4xx son rechazos definitivos.
       if ([400, 401, 403, 404, 409, 422].includes(status)) localStorage.removeItem(claveStorage);
       toast.error(error?.response?.data?.message || 'No se confirmó la devolución. Reintente con los mismos datos.');
     } finally { setGuardando(false); }
@@ -174,24 +211,20 @@ export default function Devoluciones() {
     }
   }
 
-  if (ES_SUPABASE_AUTH) return <div className="card p-6 space-y-3">
-    <div className="flex items-center gap-2 text-amber-800 font-semibold"><AlertTriangle size={20} /> Módulo de devoluciones en migración a Supabase</div>
-    <p className="text-sm text-gray-600">La integración transaccional de devoluciones todavía está en preparación. Para proteger tus ventas, inventario, crédito y caja, esta versión no enviará operaciones de devolución a la API antigua ni registrará reembolsos parcialmente.</p>
-    <p className="text-sm text-gray-600">Se habilitará cuando estén listas y validadas las funciones autenticadas de consulta de comprobantes, disponibilidad, registro idempotente y nota de crédito en Supabase + Cloudflare.</p>
-  </div>;
   if (ES_MODO_DEMO) return <div className="card p-6 text-sm text-gray-600">Las devoluciones requieren conexión al backend y ejecutar la migración 0006.</div>;
   if (usuario?.rol !== 'ADMIN') return <div className="card p-6 text-sm text-gray-600">El registro de devoluciones está reservado al administrador.</div>;
 
   return (
     <div className="space-y-4">
+      {ES_SUPABASE_AUTH && (!returnRegistrationEnabled || !cashWritesEnabled || !inventoryWritesEnabled) && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Las escrituras de devoluciones, caja o inventario están deshabilitadas en este Preview. Puedes consultar el historial; las acciones que requieren esas escrituras están bloqueadas.</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2"><RotateCcw size={22} /> Devoluciones de clientes</h2>
-          <p className="text-sm text-gray-500">Devoluciones parciales o totales, reingreso de stock y reembolsos por medio de pago.</p>
+          <p className="text-sm text-gray-500">Devoluciones parciales o totales de boletas y facturas, con reingreso de stock y reembolsos por medio de pago.</p>
         </div>
         <div className="flex gap-2">
           <button className="btn-secundario flex items-center gap-2" onClick={recargar} disabled={cargando}><RefreshCw size={15} className={cargando ? 'animate-spin' : ''} /> Actualizar</button>
-          <button className="btn-ambar flex items-center gap-2" onClick={() => setMostrarFormulario((v) => !v)}><RotateCcw size={16} /> Nueva devolución</button>
+          <button className="btn-ambar flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" onClick={() => setMostrarFormulario((v) => !v)} disabled={ES_SUPABASE_AUTH && !returnRegistrationEnabled}><RotateCcw size={16} /> Nueva devolución</button>
         </div>
       </div>
 
@@ -228,7 +261,7 @@ export default function Devoluciones() {
               <thead><tr className="text-left border-b text-gray-500"><th className="py-2">Producto</th><th>Vendida</th><th>Devuelta</th><th>Disponible</th><th>Cantidad a devolver</th><th>Reingresar</th></tr></thead>
               <tbody>{disponibilidad.lineas.map((l) => {
                 const id = Number(l.comprobanteLineaId); const state = seleccion[id]; const max = Number(l.cantidadDisponible);
-                return <tr key={id} className="border-b border-gray-100"><td className="py-3"><div className="font-medium">{l.productoNombre}</div><div className="text-xs text-gray-500">{l.codigo}</div></td><td>{Number(l.cantidadOriginal)}</td><td>{Number(l.cantidadDevuelta)}</td><td>{max}</td><td><input className="input w-28" type="number" min="0" max={max} step="0.001" disabled={max <= 0} value={state?.cantidad || ''} onChange={(e) => actualizarLinea(id, { cantidad: Math.min(max, Math.max(0, Number(e.target.value) || 0)) })} /></td><td><label className="inline-flex items-center gap-2"><input type="checkbox" checked={!!state?.reingresarStock} onChange={(e) => actualizarLinea(id, { reingresarStock: e.target.checked })} /> Sí</label></td></tr>;
+                return <tr key={id} className="border-b border-gray-100"><td className="py-3"><div className="font-medium">{l.productoNombre}</div><div className="text-xs text-gray-500">{l.codigo}</div></td><td>{Number(l.cantidadOriginal)}</td><td>{Number(l.cantidadDevuelta)}</td><td>{max}</td><td><input className="input w-28" type="number" min="0" max={max} step="0.001" disabled={max <= 0} value={state?.cantidad || ''} onChange={(e) => actualizarLinea(id, { cantidad: Math.min(max, Math.max(0, Number(e.target.value) || 0)) })} /></td><td><label className="inline-flex items-center gap-2"><input type="checkbox" checked={!!state?.reingresarStock} disabled={ES_SUPABASE_AUTH && !inventoryWritesEnabled} onChange={(e) => actualizarLinea(id, { reingresarStock: e.target.checked })} /> Sí</label></td></tr>;
               })}</tbody>
             </table>
           </div>
@@ -243,14 +276,14 @@ export default function Devoluciones() {
           </div>}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t pt-4">
             <div className="text-xs text-gray-500">Se registrará una salida en caja por el importe reembolsado. El ajuste del crédito reduce la cuenta pendiente del cliente.</div>
-            <button className="btn-ambar flex items-center justify-center gap-2" onClick={registrarDevolucion} disabled={guardando || totalDevolucion <= 0 || !lineasElegidas.length}><CheckCircle2 size={16} /> {guardando ? 'Registrando...' : 'Confirmar devolución'}</button>
+            <button className="btn-ambar flex items-center justify-center gap-2" onClick={registrarDevolucion} disabled={guardando || !puedeRegistrarDevolucion || totalDevolucion <= 0 || !lineasElegidas.length}><CheckCircle2 size={16} /> {guardando ? 'Registrando...' : 'Confirmar devolución'}</button>
           </div>
         </>}
       </div>}
 
       <div className="card overflow-hidden">
         <div className="px-4 py-3 border-b flex items-center justify-between"><h3 className="font-semibold text-primario-700">Historial de devoluciones</h3><span className="text-xs text-gray-500">Últimas 300 · Sucursal activa</span></div>
-        {devoluciones.length === 0 ? <div className="p-8 text-center text-sm text-gray-500"><PackageCheck size={30} className="mx-auto mb-2 text-gray-300" />Aún no hay devoluciones registradas.</div> : <div className="overflow-x-auto"><table className="w-full text-sm min-w-[900px]"><thead className="bg-gray-50 text-gray-500"><tr className="text-left"><th className="px-4 py-3">Fecha</th><th>Comprobante</th><th>Cliente</th><th>Motivo</th><th>Total</th><th>Crédito</th><th>Reembolso</th><th>Nota electrónica</th></tr></thead><tbody>{devoluciones.map((d) => <tr key={d.id} className="border-t"><td className="px-4 py-3 whitespace-nowrap">{new Date(d.createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })}</td><td className="font-medium">{d.serie}-{String(d.correlativo).padStart(8, '0')}</td><td>{d.clienteNombre}</td><td className="max-w-[220px] truncate" title={d.motivo}>{d.motivo}</td><td className="font-semibold">{money(d.totalDevolucion)}</td><td>{money(d.creditoRevertido)}</td><td className="text-red-700">{money(d.montoReembolsado)}</td><td>{d.notaCreditoId ? <span className="text-emerald-700">{d.notaCreditoSerie}-{String(d.notaCreditoCorrelativo).padStart(8, '0')}</span> : <button className="text-xs text-primario-700 underline" onClick={() => emitirNotaCredito(d)}>Emitir nota de crédito</button>}</td></tr>)}</tbody></table></div>}
+        {devoluciones.length === 0 ? <div className="p-8 text-center text-sm text-gray-500"><PackageCheck size={30} className="mx-auto mb-2 text-gray-300" />Aún no hay devoluciones registradas.</div> : <div className="overflow-x-auto"><table className="w-full text-sm min-w-[900px]"><thead className="bg-gray-50 text-gray-500"><tr className="text-left"><th className="px-4 py-3">Fecha</th><th>Comprobante</th><th>Cliente</th><th>Motivo</th><th>Total</th><th>Crédito</th><th>Reembolso</th><th>Nota electrónica</th></tr></thead><tbody>{devoluciones.map((d) => <tr key={d.id} className="border-t"><td className="px-4 py-3 whitespace-nowrap">{new Date(d.createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })}</td><td className="font-medium">{d.serie}-{String(d.correlativo).padStart(8, '0')}</td><td>{d.clienteNombre}</td><td className="max-w-[220px] truncate" title={d.motivo}>{d.motivo}</td><td className="font-semibold">{money(d.totalDevolucion)}</td><td>{money(d.creditoRevertido)}</td><td className="text-red-700">{money(d.montoReembolsado)}</td><td>{d.notaCreditoId ? <span className="text-emerald-700">{d.notaCreditoSerie}-{String(d.notaCreditoCorrelativo).padStart(8, '0')}</span> : ES_SUPABASE_AUTH ? <span className="text-xs text-gray-500">Emisión electrónica pendiente de integrar</span> : <button className="text-xs text-primario-700 underline" onClick={() => emitirNotaCredito(d)}>Emitir nota de crédito</button>}</td></tr>)}</tbody></table></div>}
       </div>
       <div className="text-xs text-gray-500 flex items-center gap-2"><Clock size={14} /> Reembolso en efectivo sujeto a saldo disponible en caja. Las cantidades y los importes finales se vuelven a validar en el servidor.</div>
     </div>

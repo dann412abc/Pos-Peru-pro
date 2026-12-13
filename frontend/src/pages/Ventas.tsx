@@ -107,6 +107,7 @@ export default function Ventas() {
             <option value="TODOS">Todos</option>
             <option value="01">Factura (01)</option>
             <option value="03">Boleta (03)</option>
+            <option value="NV">Nota de venta (NV)</option>
             <option value="07">Nota Crédito (07)</option>
             <option value="08">Nota Débito (08)</option>
           </select>

@@ -35,11 +35,11 @@ export default function Layout() {
   if (!usuario) return <Navigate to="/login" replace />;
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="pos-app-shell flex h-screen h-dvh min-h-0 overflow-hidden bg-gray-50">
       <Sidebar abierto={sidebarAbierto} alCerrar={() => setSidebarAbierto(false)} />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="pos-workspace flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header alToggleSidebar={() => setSidebarAbierto((v) => !v)} />
-        <main className="flex-1 p-4 md:p-6 overflow-x-hidden">
+        <main className="pos-content min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 md:p-6">
           <Outlet />
         </main>
       </div>

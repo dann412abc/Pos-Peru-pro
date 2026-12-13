@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Wallet, PlayCircle, Lock, Banknote, CreditCard, Smartphone, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { db } from '../db';
@@ -26,6 +26,9 @@ export default function CierreCaja() {
   const [saldoInicial, setSaldoInicial] = useState(100);
   const [efectivoContado, setEfectivoContado] = useState<number | ''>('');
   const [cargando, setCargando] = useState(false);
+  const [guardandoMovimiento, setGuardandoMovimiento] = useState(false);
+  const [cashWritesEnabled, setCashWritesEnabled] = useState(!ES_SUPABASE_AUTH);
+  const movimientoEnCurso = useRef(false);
 
   async function recargar() {
     if (!ES_MODO_DEMO) {
@@ -76,6 +79,13 @@ export default function CierreCaja() {
 
   useEffect(() => {
     recargar().catch((error) => toast.error(error instanceof Error ? error.message : 'No se pudo cargar caja'));
+    if (ES_SUPABASE_AUTH) {
+      api.get('/edge/health').then(({ data }) => {
+        setCashWritesEnabled(data?.previewStagingOnly === false || (data?.previewStagingOnly === true && data?.cashWritesEnabled === true));
+      }).catch(() => setCashWritesEnabled(false));
+    } else {
+      setCashWritesEnabled(true);
+    }
   }, [usuario?.sucursalId]);
 
   const porMetodo = useMemo(() => {
@@ -100,6 +110,7 @@ export default function CierreCaja() {
   const diferencia = efectivoContado === '' ? 0 : Number(efectivoContado) - arqueoEsperado;
 
   async function abrirCaja() {
+    if (ES_SUPABASE_AUTH && !cashWritesEnabled) { toast.error('Las escrituras de caja están deshabilitadas en este Preview.'); return; }
     if (saldoInicial < 0) {
       toast.error('El saldo inicial no puede ser negativo');
       return;
@@ -131,7 +142,8 @@ export default function CierreCaja() {
   }
 
   async function registrarMovimientoCaja() {
-    if (!caja?.id || ES_MODO_DEMO) return;
+    if (ES_SUPABASE_AUTH && !cashWritesEnabled) { toast.error('Las escrituras de caja están deshabilitadas en este Preview.'); return; }
+    if (movimientoEnCurso.current || !caja?.id || ES_MODO_DEMO) return;
     if (montoMovimiento === '' || !Number.isFinite(Number(montoMovimiento)) || Number(montoMovimiento) <= 0) {
       toast.error('Ingrese un importe mayor a cero');
       return;
@@ -140,24 +152,39 @@ export default function CierreCaja() {
       toast.error('Describa el motivo del movimiento (mínimo 5 caracteres)');
       return;
     }
+    movimientoEnCurso.current = true;
+    setGuardandoMovimiento(true);
+    let movimientoRegistrado = false;
     try {
       const payload = { cajaId: caja.id, tipo: tipoMovimiento, metodoPago: metodoMovimiento, monto: Number(montoMovimiento), motivo: motivoMovimiento.trim() } as const;
       if (ES_SUPABASE_AUTH) {
         const movimiento = await registerSupabaseCashMovement(payload);
+        movimientoRegistrado = true;
         setMovimientosCaja((actuales) => [{ id: Number(movimiento.id), tipo: movimiento.tipo, metodoPago: movimiento.metodoPago, monto: Number(movimiento.monto), motivo: movimiento.motivo, createdAt: new Date().toISOString() }, ...actuales]);
       } else {
         await api.post(`/caja/${caja.id}/movimientos`, { tipo: tipoMovimiento, metodoPago: metodoMovimiento, monto: Number(montoMovimiento), motivo: motivoMovimiento.trim() });
+        movimientoRegistrado = true;
       }
       toast.success(tipoMovimiento === 'INGRESO' ? 'Ingreso registrado' : 'Egreso registrado');
       setMontoMovimiento('');
       setMotivoMovimiento('');
-      await recargar();
+      try {
+        await recargar();
+      } catch {
+        toast.error('El movimiento quedó registrado, pero no se pudo actualizar el historial. Pulse Actualizar para volver a consultarlo.');
+      }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo registrar el movimiento');
+      toast.error(movimientoRegistrado
+        ? 'El movimiento quedó registrado, pero no se pudo actualizar el historial. Pulse Actualizar para volver a consultarlo.'
+        : error instanceof Error ? error.message : 'No se pudo registrar el movimiento');
+    } finally {
+      movimientoEnCurso.current = false;
+      setGuardandoMovimiento(false);
     }
   }
 
   async function cerrarCaja() {
+    if (ES_SUPABASE_AUTH && !cashWritesEnabled) { toast.error('Las escrituras de caja están deshabilitadas en este Preview.'); return; }
     if (!caja?.id) return;
     if (efectivoContado === '') {
       toast.error('Ingrese el efectivo contado para el arqueo');
@@ -198,6 +225,7 @@ export default function CierreCaja() {
 
   return (
     <div className="space-y-4 max-w-4xl">
+      {ES_SUPABASE_AUTH && !cashWritesEnabled && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Las escrituras de caja están deshabilitadas en este Preview. Puedes consultar el saldo y movimientos; apertura, movimientos y cierre están bloqueados.</div>}
       <div>
         <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2">
           <Wallet size={22} /> Cierre de Caja
@@ -215,9 +243,9 @@ export default function CierreCaja() {
           <div className="flex items-center justify-center gap-3 max-w-sm mx-auto">
             <div className="flex-1 text-left">
               <label className="label">Saldo inicial (S/)</label>
-              <input type="number" min="0" step="0.1" className="input" value={saldoInicial} onChange={(e) => setSaldoInicial(parseFloat(e.target.value) || 0)} />
+              <input type="number" min="0" step="0.1" className="input" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} value={saldoInicial} onChange={(e) => setSaldoInicial(parseFloat(e.target.value) || 0)} />
             </div>
-            <button onClick={abrirCaja} className="btn-primario flex items-center gap-2 mt-5">
+            <button onClick={abrirCaja} disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} className="btn-primario flex items-center gap-2 mt-5 disabled:opacity-50 disabled:cursor-not-allowed">
               <PlayCircle size={16} /> Abrir caja
             </button>
           </div>
@@ -231,19 +259,19 @@ export default function CierreCaja() {
               <div className="text-[11px] text-gray-400 mt-1">Apertura: {new Date(caja.fechaApertura).toLocaleString('es-PE')}</div>
             </div>
             <div className="card p-4">
-              <div className="text-xs text-gray-500 uppercase font-semibold">Ventas del turno</div>
+              <div className="text-xs text-gray-500 uppercase font-semibold">Ventas netas del turno</div>
               <div className="text-2xl font-bold text-ambar-600 mt-1">{formatearMoneda(totalVentas)}</div>
               <div className="text-[11px] text-gray-400 mt-1">{cantidadVentas} comprobantes · devoluciones: {formatearMoneda(resumenServidor?.totalDevoluciones || 0)}</div>
             </div>
             <div className="card p-4">
               <div className="text-xs text-gray-500 uppercase font-semibold">Efectivo esperado en caja</div>
               <div className="text-2xl font-bold text-green-700 mt-1">{formatearMoneda(arqueoEsperado)}</div>
-              <div className="text-[11px] text-gray-400 mt-1">Saldo inicial + ventas en efectivo + movimientos</div>
+              <div className="text-[11px] text-gray-400 mt-1">Saldo inicial + cobros en efectivo + ingresos/egresos − reembolsos</div>
             </div>
           </div>
 
           <div className="card p-5">
-            <h3 className="font-semibold text-primario-700 mb-3">Ventas del día por método de pago</h3>
+            <h3 className="font-semibold text-primario-700 mb-3">Saldo neto del turno por medio de pago</h3>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {(Object.keys(porMetodo) as MetodoPago[]).map((m) => {
                 const Icono = metodoIcono[m];
@@ -268,14 +296,14 @@ export default function CierreCaja() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div>
                   <label className="label">Movimiento</label>
-                  <select className="input" value={tipoMovimiento} onChange={(e) => setTipoMovimiento(e.target.value as 'INGRESO' | 'SALIDA')}>
+                  <select className="input" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} value={tipoMovimiento} onChange={(e) => setTipoMovimiento(e.target.value as 'INGRESO' | 'SALIDA')}>
                     <option value="SALIDA">Egreso</option>
                     <option value="INGRESO">Ingreso</option>
                   </select>
                 </div>
                 <div>
                   <label className="label">Medio</label>
-                  <select className="input" value={metodoMovimiento} onChange={(e) => setMetodoMovimiento(e.target.value as Exclude<MetodoPago, 'CREDITO'>)}>
+                  <select className="input" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} value={metodoMovimiento} onChange={(e) => setMetodoMovimiento(e.target.value as Exclude<MetodoPago, 'CREDITO'>)}>
                     <option value="EFECTIVO">Efectivo</option>
                     <option value="TARJETA">Tarjeta</option>
                     <option value="YAPE">Yape</option>
@@ -284,13 +312,13 @@ export default function CierreCaja() {
                 </div>
                 <div>
                   <label className="label">Importe (S/)</label>
-                  <input className="input" type="number" min="0.01" step="0.01" value={montoMovimiento} onChange={(e) => setMontoMovimiento(e.target.value === '' ? '' : Number(e.target.value))} />
+                  <input className="input" type="number" min="0.01" step="0.01" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} value={montoMovimiento} onChange={(e) => setMontoMovimiento(e.target.value === '' ? '' : Number(e.target.value))} />
                 </div>
-                <button onClick={registrarMovimientoCaja} className="btn-primario py-2.5">Registrar movimiento</button>
+                <button onClick={registrarMovimientoCaja} disabled={guardandoMovimiento || (ES_SUPABASE_AUTH && !cashWritesEnabled)} className="btn-primario py-2.5 disabled:opacity-50 disabled:cursor-not-allowed">{guardandoMovimiento ? 'Registrando...' : 'Registrar movimiento'}</button>
               </div>
               <div>
                 <label className="label">Motivo</label>
-                <input className="input" maxLength={200} placeholder="Ej. compra de bolsas, sencillo para caja..." value={motivoMovimiento} onChange={(e) => setMotivoMovimiento(e.target.value)} />
+                <input className="input" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} maxLength={200} placeholder="Ej. compra de bolsas, sencillo para caja..." value={motivoMovimiento} onChange={(e) => setMotivoMovimiento(e.target.value)} />
               </div>
               </>:<p className="text-sm text-gray-500">Solo un administrador puede registrar ingresos o egresos manuales. Puedes consultar el historial de movimientos abajo.</p>}
               {movimientosCaja.length > 0 && (
@@ -317,7 +345,7 @@ export default function CierreCaja() {
               </div>
               <div>
                 <label className="label">Efectivo contado (S/)</label>
-                <input type="number" min="0" step="0.1" className="input" placeholder="Ingrese el efectivo contado" value={efectivoContado} onChange={(e) => setEfectivoContado(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)} />
+                <input type="number" min="0" step="0.1" className="input" disabled={ES_SUPABASE_AUTH && !cashWritesEnabled} placeholder="Ingrese el efectivo contado" value={efectivoContado} onChange={(e) => setEfectivoContado(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)} />
               </div>
               <div>
                 <label className="label">Diferencia</label>
@@ -331,7 +359,7 @@ export default function CierreCaja() {
                 </div>
               </div>
             </div>
-            <button onClick={cerrarCaja} disabled={cargando || efectivoContado === ''} className="btn-ambar w-full mt-5 flex items-center justify-center gap-2 py-3 text-base">
+            <button onClick={cerrarCaja} disabled={cargando || efectivoContado === '' || (ES_SUPABASE_AUTH && !cashWritesEnabled)} className="btn-ambar w-full mt-5 flex items-center justify-center gap-2 py-3 text-base">
               <Lock size={18} /> {cargando ? 'Cerrando...' : 'Cerrar caja'}
             </button>
           </div>

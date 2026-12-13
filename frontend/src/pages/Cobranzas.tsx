@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, Banknote, CalendarClock, CheckCircle2, Clock3, CreditCard,
   History, RefreshCw, Search, Smartphone, Wallet, X,
@@ -87,6 +87,7 @@ export default function Cobranzas() {
   const [referencia, setReferencia] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [operacionPendiente, setOperacionPendiente] = useState<OperacionCobroPendiente | null>(null);
+  const cobroEnCurso = useRef(false);
   const [mostrarPagadas, setMostrarPagadas] = useState(false);
 
   async function recargar() {
@@ -135,7 +136,7 @@ export default function Cobranzas() {
   }
 
   async function registrarCobro() {
-    if (!cuenta) return;
+    if (cobroEnCurso.current || !cuenta) return;
     const cantidad = Number(monto);
     const pendiente = Number(cuenta.saldoPendiente);
     if (!Number.isFinite(cantidad) || cantidad <= 0) {
@@ -158,12 +159,12 @@ export default function Cobranzas() {
       toast.error(`Ingrese un monto entre S/ 0.01 y ${money(pendiente)}`);
       return;
     }
-    setGuardando(true);
     if (operacionPendiente && operacionPendiente.huella !== huella) {
-      setGuardando(false);
       toast.error('Hay un intento anterior sin confirmar. Repita exactamente el mismo cobro o revise el historial antes de cambiar los datos.');
       return;
     }
+    cobroEnCurso.current = true;
+    setGuardando(true);
     const operacion = operacionPendiente || {
       huella,
       clave: nuevaClaveOperacion(),
@@ -198,6 +199,7 @@ export default function Cobranzas() {
       }
       toast.error(error?.response?.data?.message || 'No se pudo confirmar la cobranza. Reintente con los mismos datos.');
     } finally {
+      cobroEnCurso.current = false;
       setGuardando(false);
     }
   }

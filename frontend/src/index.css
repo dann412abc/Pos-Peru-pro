@@ -22,6 +22,39 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* El POS ocupa el viewport y mantiene separados los dos contenedores de scroll.
+   La segunda declaración usa el viewport dinámico de navegadores móviles modernos. */
+.pos-app-shell,
+.pos-sidebar {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.pos-workspace,
+.pos-content {
+  min-height: 0;
+}
+
+/* Al imprimir tickets o comprobantes, no limitar el contenido al viewport de pantalla. */
+@media print {
+  html,
+  body,
+  #root,
+  .pos-app-shell,
+  .pos-sidebar,
+  .pos-workspace,
+  .pos-content {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .pos-app-shell {
+    display: block !important;
+  }
+}
+
 /* Scrollbar discreto */
 ::-webkit-scrollbar {
   width: 8px;

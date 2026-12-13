@@ -1,7 +1,6 @@
-import axios from 'axios';
-import { getAccessToken } from './client';
+import { api, getAccessToken } from './client';
 
-const EDGE = '/api/edge';
+const EDGE = '/edge';
 export interface CatalogBase {
   empresa_id: number;
   sucursal_id: number;
@@ -21,7 +20,7 @@ export async function fetchSupabaseCatalog(accessToken: string, sucursalId?: num
   if (sucursalId !== undefined && (!Number.isSafeInteger(sucursalId) || sucursalId <= 0)) {
     throw new Error('La sucursal seleccionada no es válida.');
   }
-  const response = await axios.get(`${EDGE}/catalog/base`, {
+  const response = await api.get(`${EDGE}/catalog/base`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     params: sucursalId === undefined ? {} : { sucursal_id: sucursalId },
     timeout: 20000,
@@ -80,7 +79,7 @@ export async function mutateSupabaseCatalog(action: CatalogMutationAction, paylo
   const token = getAccessToken();
   if (!token || token.startsWith('demo-')) throw new Error('Inicia sesión con Supabase para modificar el catálogo remoto.');
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Los datos del catálogo no son válidos.');
-  const response = await axios.post(`${EDGE}/catalog/mutate`, { action, payload }, {
+  const response = await api.post(`${EDGE}/catalog/mutate`, { action, payload }, {
     headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!response.data || typeof response.data !== 'object') throw new Error('Supabase devolvió una respuesta de catálogo inválida.');
@@ -94,7 +93,7 @@ export async function mutateSupabaseVariant(action: VariantMutationAction, paylo
   const token = getAccessToken();
   if (!token || token.startsWith('demo-')) throw new Error('Inicia sesión con Supabase para modificar presentaciones.');
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Los datos de la presentación no son válidos.');
-  const response = await axios.post(`${EDGE}/catalog/variant-mutate`, { action, payload }, {
+  const response = await api.post(`${EDGE}/catalog/variant-mutate`, { action, payload }, {
     headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
   });
   if (!response.data || typeof response.data !== 'object') throw new Error('Supabase devolvió una respuesta de presentación inválida.');

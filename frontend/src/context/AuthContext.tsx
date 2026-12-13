@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, setTokens, clearTokens, getAccessToken, ES_MODO_DEMO } from '../api/client';
+import { api, setTokens, clearTokens, getAccessToken, getRefreshToken, ES_MODO_DEMO, ES_SUPABASE_AUTH } from '../api/client';
 import { db, seedSiVacio } from '../db';
 import type { Usuario, Rol } from '../types';
-import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthLogout } from '../api/supabaseAuth';
+import { supabaseAuthLogin, supabaseAuthProfile, supabaseAuthRestoreSession, supabaseAuthLogout } from '../api/supabaseAuth';
 
 interface AuthContextValue {
   usuario: Usuario | null;
@@ -47,7 +47,7 @@ const USUARIO_KEY = 'micarrito_usuario';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [loading, setLoading] = useState(true);
-  const AUTH_SUPABASE = import.meta.env.VITE_AUTH_PROVIDER === 'supabase';
+  const AUTH_SUPABASE = ES_SUPABASE_AUTH;
 
   useEffect(() => {
     // Restaurar sesión desde localStorage
@@ -68,7 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       if (AUTH_SUPABASE && token && !token.startsWith('demo-')) {
         try {
-          const profile = await supabaseAuthProfile(token);
+          const restoredSession = await supabaseAuthRestoreSession(token, getRefreshToken());
+          if (restoredSession.refreshedSession) {
+            setTokens(restoredSession.refreshedSession.access_token, restoredSession.refreshedSession.refresh_token);
+          }
+          const profile = restoredSession.profile;
           const sucursales = profile.sucursales.map((s: any) => ({ id: String(s.id), nombre: String(s.nombre || `Sucursal ${s.id}`) }));
           const inicial = sucursales[0];
           const restored: Usuario = { id: String(profile.id), username: String(profile.username), nombre: String(profile.nombre), rol: profile.rol as Rol, sucursalId: inicial.id, sucursalNombre: inicial.nombre, sucursales };
@@ -179,3 +183,4 @@ export function useAuth(): AuthContextValue {
 }
 
 export { db };
+

@@ -74,11 +74,11 @@ export class Comprobante {
   metodoPago: MetodoPagoEnum;
 
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
-  montoRecibido: number;
+  montoRecibido: number | null;
 
   /** Vuelto (solo efectivo). */
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
-  vuelto: number;
+  vuelto: number | null;
 
   @Column({ type: 'varchar', length: 10, default: EstadoComprobanteEnum.PAGADA })
   estado: EstadoComprobanteEnum;

@@ -34,7 +34,14 @@ BEGIN
         'cantidad',cl.cantidad,'costoUnitario',cl.costo_unitario,'subtotal',cl.subtotal,
         'cantidadEmpaques',cl.cantidad_empaques,'unidadCompra',cl.unidad_compra,
         'unidadesPorEmpaque',cl.unidades_por_empaque,'costoEmpaque',cl.costo_empaque,
-        'codigoLote',cl.codigo_lote,'fechaVencimiento',cl.fecha_vencimiento
+        'codigoLote',cl.codigo_lote,'fechaVencimiento',cl.fecha_vencimiento,
+        'loteId',(
+          SELECT il.id FROM public.inventario_lote il
+          WHERE il.compra_linea_id=cl.id AND il.compra_id=c.id
+            AND il.empresa_id=c.empresa_id AND il.sucursal_id=c.sucursal_id
+            AND il.producto_id=cl.producto_id
+            AND il.variante_id IS NOT DISTINCT FROM cl.variante_id
+        )
       ) ORDER BY cl.numero_linea) FROM public.compra_linea cl JOIN public.producto pr ON pr.id=cl.producto_id AND pr.empresa_id=cl.empresa_id
         WHERE cl.compra_id=c.id AND cl.empresa_id=v_empresa),'[]'::jsonb),
       'pagos',COALESCE((SELECT jsonb_agg(jsonb_build_object(

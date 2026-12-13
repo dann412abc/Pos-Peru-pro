@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, Pencil, Trash2, Package, ArrowLeftRight, Send, History, Layers, Barcode } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { db } from '../db';
@@ -8,6 +8,7 @@ import Modal from '../components/ui/Modal';
 import type { Producto, TipoIgv } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { fetchCurrentSupabaseCatalog, mapSupabaseProductRows, mutateSupabaseCatalog, mutateSupabaseVariant } from '../api/supabaseCatalog';
+import { listarTransferenciasInventarioSupabase, registrarAjusteInventarioSupabase, transferirInventarioSupabase } from '../api/supabaseInventory';
 
 type Variante = {
   id?: number; productoId?: number; codigo: string; codigoBarras?: string | null;
@@ -48,6 +49,10 @@ export default function Productos() {
   const [cantidadTransferencia, setCantidadTransferencia] = useState('');
   const [motivoTransferencia, setMotivoTransferencia] = useState('');
   const [claveTransferencia, setClaveTransferencia] = useState('');
+  const [contextoClaveTransferencia, setContextoClaveTransferencia] = useState('');
+  const [guardandoTransferencia, setGuardandoTransferencia] = useState(false);
+  const [inventoryWritesEnabled, setInventoryWritesEnabled] = useState(import.meta.env.VITE_AUTH_PROVIDER !== 'supabase');
+  const transferenciaEnCurso = useRef(false);
   const [transferencias, setTransferencias] = useState<any[]>([]);
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
   const [productoVariantes, setProductoVariantes] = useState<Producto | null>(null);
@@ -66,6 +71,7 @@ export default function Productos() {
   const [cantidadVarianteTransferencia, setCantidadVarianteTransferencia] = useState('');
   const [motivoVarianteTransferencia, setMotivoVarianteTransferencia] = useState('');
   const [claveVarianteTransferencia, setClaveVarianteTransferencia] = useState('');
+  const [contextoClaveVarianteTransferencia, setContextoClaveVarianteTransferencia] = useState('');
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
   const { usuario, tieneRol } = useAuth();
   const esAdmin = tieneRol('ADMIN');
@@ -99,8 +105,10 @@ export default function Productos() {
     }
     setCargandoHistorial(true);
     try {
-      const respuesta = await api.get('/inventario/transferencias');
-      setTransferencias(Array.isArray(respuesta.data) ? respuesta.data : []);
+      const historial = import.meta.env.VITE_AUTH_PROVIDER === 'supabase'
+        ? await listarTransferenciasInventarioSupabase()
+        : (await api.get('/inventario/transferencias')).data;
+      setTransferencias(Array.isArray(historial) ? historial : []);
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'No se pudo cargar el historial de transferencias');
     } finally {
@@ -111,6 +119,13 @@ export default function Productos() {
   useEffect(() => {
     recargar();
     recargarTransferencias();
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+      api.get('/edge/health').then(({ data }) => {
+        setInventoryWritesEnabled(data?.previewStagingOnly === false || (data?.previewStagingOnly === true && data?.inventoryWritesEnabled === true));
+      }).catch(() => setInventoryWritesEnabled(false));
+    } else {
+      setInventoryWritesEnabled(true);
+    }
   }, [usuario?.sucursalId]);
 
   const categorias = useMemo(() => ['TODOS', ...Array.from(new Set(productos.map((p) => p.categoria)))], [productos]);
@@ -125,18 +140,21 @@ export default function Productos() {
   }, [productos, busqueda, categoria]);
 
   function abrirNuevo() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setEditando(null);
     setForm({ ...VACIO });
     setModalAbierto(true);
   }
 
   function abrirEditar(p: Producto) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setEditando(p);
     setForm({ ...p });
     setModalAbierto(true);
   }
 
   async function guardar() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!form.codigo.trim() || !form.nombre.trim()) {
       toast.error('Código y nombre son obligatorios');
       return;
@@ -163,6 +181,7 @@ export default function Productos() {
         }
         const payload = {
           id: editando?.id,
+          sucursal_id: Number(usuario?.sucursalId),
           codigo: form.codigo.trim(),
           codigo_barras: form.tieneVariantes ? null : (form.codigoBarras?.trim() || null),
           tiene_variantes: Boolean(form.tieneVariantes),
@@ -215,6 +234,7 @@ export default function Productos() {
   }
 
   async function guardarAjuste() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoAjuste?.id) return;
     const cantidad = Number(cantidadAjuste);
     if (!Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000) {
@@ -230,7 +250,14 @@ export default function Productos() {
       return;
     }
     try {
-      if (!ES_MODO_DEMO) {
+      if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+        const sucursalId = Number(usuario?.sucursalId);
+        if (!Number.isSafeInteger(sucursalId) || sucursalId <= 0) throw new Error('No hay una sucursal activa válida');
+        await registrarAjusteInventarioSupabase({
+          sucursalId, productoId: productoAjuste.id, tipo: tipoAjuste, cantidad,
+          motivo: motivoAjuste.trim(), idempotencyKey: nuevaClaveTransferencia(),
+        });
+      } else if (!ES_MODO_DEMO) {
         const sucursalId = Number(usuario?.sucursalId);
         if (!Number.isInteger(sucursalId) || sucursalId <= 0) throw new Error('No hay una sucursal activa válida');
         await api.post('/inventario/movimientos', {
@@ -249,22 +276,27 @@ export default function Productos() {
   }
 
   function nuevaClaveTransferencia() {
-    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `transfer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   }
 
   function abrirTransferencia(p: Producto) {
     const destinos = (usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId);
+    const contexto = `${usuario?.id || ''}:${usuario?.sucursalId || ''}:${p.id || ''}`;
+    if (contexto !== contextoClaveTransferencia || !claveTransferencia) {
+      setClaveTransferencia(nuevaClaveTransferencia());
+      setContextoClaveTransferencia(contexto);
+      setSucursalDestino(destinos[0]?.id || '');
+      setCantidadTransferencia('');
+      setMotivoTransferencia('');
+    }
     setProductoTransferencia(p);
-    setSucursalDestino(destinos[0]?.id || '');
-    setCantidadTransferencia('');
-    setMotivoTransferencia('');
-    setClaveTransferencia(nuevaClaveTransferencia());
   }
 
   async function guardarTransferencia() {
-    if (!productoTransferencia?.id || !usuario?.sucursalId) return;
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
+    if (transferenciaEnCurso.current || !productoTransferencia?.id || !usuario?.sucursalId) return;
     if (!navigator.onLine) {
       toast.error('Conéctese a Internet para transferir inventario entre sucursales');
       return;
@@ -286,40 +318,105 @@ export default function Productos() {
       toast.error('Explique el motivo con al menos 5 caracteres');
       return;
     }
+    transferenciaEnCurso.current = true;
+    setGuardandoTransferencia(true);
+    let transferenciaRegistrada = false;
     try {
-      await api.post('/inventario/transferencias', {
-        sucursalOrigenId: Number(usuario.sucursalId),
-        sucursalDestinoId: Number(sucursalDestino),
-        lineas: [{ productoId: productoTransferencia.id, cantidad }],
-        motivo: motivoTransferencia.trim(),
-        idempotencyKey: claveTransferencia,
-      });
+      if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+        await transferirInventarioSupabase({
+          sucursalOrigenId: Number(usuario.sucursalId),
+          sucursalDestinoId: Number(sucursalDestino),
+          lineas: [{ productoId: Number(productoTransferencia.id), cantidad }],
+          motivo: motivoTransferencia.trim(),
+          idempotencyKey: claveTransferencia,
+        });
+      } else {
+        await api.post('/inventario/transferencias', {
+          sucursalOrigenId: Number(usuario.sucursalId),
+          sucursalDestinoId: Number(sucursalDestino),
+          lineas: [{ productoId: productoTransferencia.id, cantidad }],
+          motivo: motivoTransferencia.trim(),
+          idempotencyKey: claveTransferencia,
+        });
+      }
+      transferenciaRegistrada = true;
       toast.success('Transferencia registrada. Se descontó el origen y se abonó el destino.');
+      setClaveTransferencia(nuevaClaveTransferencia());
+      setContextoClaveTransferencia('');
       setProductoTransferencia(null);
-      await recargar();
+      try { await recargar(); }
+      catch { toast.error('La transferencia quedó registrada, pero no se pudo actualizar el catálogo. Pulse Actualizar.'); }
       await recargarTransferencias();
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.message || 'No se pudo transferir el inventario');
+      toast.error(transferenciaRegistrada
+        ? 'La transferencia quedó registrada, pero no se pudo actualizar el catálogo. Pulse Actualizar.'
+        : error?.response?.data?.message || error?.message || 'No se pudo transferir el inventario');
+    } finally {
+      transferenciaEnCurso.current = false;
+      setGuardandoTransferencia(false);
     }
   }
 
-
   function abrirTransferenciaVariante(v: Variante) {
-    const destinos=(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId);
-    setVarianteTransferencia(v); setDestinoVariante(destinos[0]?.id || '');
-    setCantidadVarianteTransferencia(''); setMotivoVarianteTransferencia(''); setClaveVarianteTransferencia(nuevaClaveTransferencia());
+    const destinos = (usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId);
+    const contexto = `${usuario?.id || ''}:${usuario?.sucursalId || ''}:${v.productoId || ''}:${v.id || ''}`;
+    if (contexto !== contextoClaveVarianteTransferencia || !claveVarianteTransferencia) {
+      setClaveVarianteTransferencia(nuevaClaveTransferencia());
+      setContextoClaveVarianteTransferencia(contexto);
+      setDestinoVariante(destinos[0]?.id || '');
+      setCantidadVarianteTransferencia('');
+      setMotivoVarianteTransferencia('');
+    }
+    setVarianteTransferencia(v);
   }
 
   async function guardarTransferenciaVariante() {
-    if(!varianteTransferencia?.id || !usuario?.sucursalId) return;
-    const cantidad=Number(cantidadVarianteTransferencia);
-    if(!destinoVariante || !Number.isFinite(cantidad) || cantidad<=0 || Math.round(cantidad*1000)!==cantidad*1000 || cantidad>Number(varianteTransferencia.stock||0)) { toast.error('Revise destino y cantidad disponible de la presentación'); return; }
-    if(motivoVarianteTransferencia.trim().length<5){toast.error('Indique un motivo de al menos 5 caracteres');return;}
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
+    if (transferenciaEnCurso.current || !varianteTransferencia?.id || !usuario?.sucursalId) return;
+    const cantidad = Number(cantidadVarianteTransferencia);
+    if (!destinoVariante || !Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000 || cantidad > Number(varianteTransferencia.stock || 0)) {
+      toast.error('Revise destino y cantidad disponible de la presentación');
+      return;
+    }
+    if (motivoVarianteTransferencia.trim().length < 5) {
+      toast.error('Indique un motivo de al menos 5 caracteres');
+      return;
+    }
+    transferenciaEnCurso.current = true;
+    setGuardandoTransferencia(true);
+    let transferenciaRegistrada = false;
     try {
-      await api.post('/inventario/transferencias/variantes',{sucursalOrigenId:Number(usuario.sucursalId),sucursalDestinoId:Number(destinoVariante),varianteId:varianteTransferencia.id,cantidad,motivo:motivoVarianteTransferencia.trim(),idempotencyKey:claveVarianteTransferencia});
-      toast.success('Presentación transferida. Se conservaron sus lotes y costo.'); setVarianteTransferencia(null);
-      if(productoVariantes) await abrirVariantes(productoVariantes); await recargarTransferencias();
-    } catch(error:any){toast.error(error?.response?.data?.message||error?.message||'No se pudo transferir la presentación');}
+      if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+        if (!varianteTransferencia.productoId) throw new Error('No se pudo identificar el producto de la presentación.');
+        await transferirInventarioSupabase({
+          sucursalOrigenId: Number(usuario.sucursalId),
+          sucursalDestinoId: Number(destinoVariante),
+          lineas: [{ productoId: Number(varianteTransferencia.productoId), varianteId: Number(varianteTransferencia.id), cantidad }],
+          motivo: motivoVarianteTransferencia.trim(),
+          idempotencyKey: claveVarianteTransferencia,
+        });
+      } else {
+        await api.post('/inventario/transferencias/variantes', {
+          sucursalOrigenId: Number(usuario.sucursalId), sucursalDestinoId: Number(destinoVariante),
+          varianteId: varianteTransferencia.id, cantidad, motivo: motivoVarianteTransferencia.trim(),
+          idempotencyKey: claveVarianteTransferencia,
+        });
+      }
+      transferenciaRegistrada = true;
+      toast.success('Presentación transferida. Se conservaron sus lotes y costo.');
+      setClaveVarianteTransferencia(nuevaClaveTransferencia());
+      setContextoClaveVarianteTransferencia('');
+      setVarianteTransferencia(null);
+      if (productoVariantes) await abrirVariantes(productoVariantes);
+      await recargarTransferencias();
+    } catch (error: any) {
+      toast.error(transferenciaRegistrada
+        ? 'La transferencia quedó registrada, pero no se pudo actualizar la vista. Pulse Actualizar.'
+        : error?.response?.data?.message || error?.message || 'No se pudo transferir la presentación');
+    } finally {
+      transferenciaEnCurso.current = false;
+      setGuardandoTransferencia(false);
+    }
   }
 
   async function abrirVariantes(producto: Producto) {
@@ -354,18 +451,21 @@ export default function Productos() {
   }
 
   function nuevaVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setVarianteEditando(null);
     setFormVariante({ ...VARIANTE_VACIA });
     setModalVarianteForm(true);
   }
 
   function editarVariante(v: Variante) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) return;
     setVarianteEditando(v);
     setFormVariante({ ...v });
     setModalVarianteForm(true);
   }
 
   async function guardarVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoVariantes?.id) return;
     if (!formVariante.codigo.trim() || !formVariante.nombre.trim()) {
       toast.error('Código y nombre de presentación son obligatorios'); return;
@@ -376,6 +476,7 @@ export default function Productos() {
     try {
       const payload = {
         producto_id: productoVariantes.id,
+        sucursal_id: Number(usuario?.sucursalId),
         codigo: formVariante.codigo.trim(),
         codigoBarras: formVariante.codigoBarras?.trim() || undefined,
         nombre: formVariante.nombre.trim(),
@@ -402,6 +503,7 @@ export default function Productos() {
   }
 
   async function cambiarEstadoVariante(v: Variante) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!productoVariantes?.id || !v.id) return;
     const accion = v.activo ? 'desactivar' : 'activar';
     if (!confirm(`¿Desea ${accion} la presentación "${v.nombre}"?`)) return;
@@ -428,6 +530,7 @@ export default function Productos() {
   }
 
   async function guardarAjusteVariante() {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!varianteAjuste?.id || !usuario?.sucursalId) return;
     const cantidad = Number(cantidadAjusteVariante);
     if (!Number.isFinite(cantidad) || cantidad <= 0 || Math.round(cantidad * 1000) !== cantidad * 1000) {
@@ -440,10 +543,19 @@ export default function Productos() {
       toast.error('Explique el motivo con al menos 5 caracteres'); return;
     }
     try {
-      await api.post('/inventario/variantes/ajustes', {
-        varianteId: varianteAjuste.id, sucursalId: Number(usuario.sucursalId),
-        tipo: tipoAjusteVariante, cantidad, motivo: motivoAjusteVariante.trim(), idempotencyKey: claveAjusteVariante,
-      });
+      if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase') {
+        if (!varianteAjuste.productoId) throw new Error('No se pudo identificar el producto de la presentación.');
+        await registrarAjusteInventarioSupabase({
+          varianteId: varianteAjuste.id, productoId: varianteAjuste.productoId,
+          sucursalId: Number(usuario.sucursalId), tipo: tipoAjusteVariante, cantidad,
+          motivo: motivoAjusteVariante.trim(), idempotencyKey: claveAjusteVariante,
+        });
+      } else {
+        await api.post('/inventario/variantes/ajustes', {
+          varianteId: varianteAjuste.id, sucursalId: Number(usuario.sucursalId),
+          tipo: tipoAjusteVariante, cantidad, motivo: motivoAjusteVariante.trim(), idempotencyKey: claveAjusteVariante,
+        });
+      }
       toast.success('Movimiento de variante registrado');
       setVarianteAjuste(null);
       if (productoVariantes) await abrirVariantes(productoVariantes);
@@ -453,6 +565,7 @@ export default function Productos() {
   }
 
   async function eliminar(p: Producto) {
+    if (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled) { toast.error('Las escrituras de inventario están deshabilitadas en este Preview.'); return; }
     if (!p.id) return;
     if (!confirm(`¿Eliminar el producto "${p.nombre}"?`)) return;
     try {
@@ -474,6 +587,7 @@ export default function Productos() {
 
   return (
     <div className="space-y-4">
+      {import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled && <div role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">Escrituras de inventario deshabilitadas: el catálogo es de solo lectura; no se pueden crear, editar o desactivar productos o variantes ni registrar ajustes o transferencias.</div>}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
         <div>
           <h2 className="text-xl font-bold text-primario-700 flex items-center gap-2">
@@ -481,7 +595,7 @@ export default function Productos() {
           </h2>
           <p className="text-sm text-gray-500">Gestión de catálogo ({productos.length} registrados)</p>
         </div>
-        {esAdmin && <button onClick={abrirNuevo} className="btn-ambar flex items-center gap-2">
+        {esAdmin && <button onClick={abrirNuevo} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-ambar flex items-center gap-2">
           <Plus size={16} /> Nuevo producto
         </button>}
       </div>
@@ -533,19 +647,19 @@ export default function Productos() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex items-center justify-center gap-1">
-                      {esAdmin && !p.tieneVariantes && <button onClick={() => abrirAjuste(p)} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" aria-label="Ajustar stock" title="Registrar entrada o salida">
+                      {esAdmin && !p.tieneVariantes && <button onClick={() => abrirAjuste(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" aria-label="Ajustar stock" title="Registrar entrada o salida">
                         <ArrowLeftRight size={14} />
                       </button>}
-                      {!ES_MODO_DEMO && esAdmin && !p.tieneVariantes && (usuario?.sucursales?.length || 0) > 1 && <button onClick={() => abrirTransferencia(p)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" aria-label="Transferir stock" title="Transferir a otra sucursal">
+                      {!ES_MODO_DEMO && esAdmin && !p.tieneVariantes && (usuario?.sucursales?.length || 0) > 1 && <button onClick={() => abrirTransferencia(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" aria-label="Transferir stock" title="Transferir a otra sucursal">
                         <Send size={14} />
                       </button>}
                       {!ES_MODO_DEMO && p.tieneVariantes && <button onClick={() => abrirVariantes(p)} className="p-1.5 rounded hover:bg-indigo-50 text-indigo-700" aria-label="Gestionar variantes" title={p.tieneVariantes ? "Presentaciones y variantes" : "Activar y gestionar variantes"}>
                         <Layers size={14} />
                       </button>}
-                      {esAdmin && <button onClick={() => abrirEditar(p)} className="p-1.5 rounded hover:bg-primario-50 text-primario-600" aria-label="Editar">
+                      {esAdmin && <button onClick={() => abrirEditar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-primario-50 text-primario-600 disabled:opacity-40" aria-label="Editar">
                         <Pencil size={14} />
                       </button>}
-                      {esAdmin && <button onClick={() => eliminar(p)} className="p-1.5 rounded hover:bg-red-50 text-red-500" aria-label="Eliminar">
+                      {esAdmin && <button onClick={() => eliminar(p)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-red-50 text-red-500 disabled:opacity-40" aria-label="Eliminar">
                         <Trash2 size={14} />
                       </button>}
                     </div>
@@ -614,12 +728,12 @@ export default function Productos() {
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setProductoAjuste(null)} className="btn-secundario">Cancelar</button>
-            <button onClick={guardarAjuste} className="btn-primario">Registrar movimiento</button>
+            <button onClick={guardarAjuste} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Registrar movimiento</button>
           </div>
         </div>}
       </Modal>
 
-      <Modal abierto={!!productoTransferencia} alCerrar={() => setProductoTransferencia(null)} titulo={`Transferir inventario${productoTransferencia ? ` · ${productoTransferencia.nombre}` : ''}`}>
+      <Modal abierto={!!productoTransferencia} alCerrar={() => { if (!transferenciaEnCurso.current) setProductoTransferencia(null); }} titulo={`Transferir inventario${productoTransferencia ? ` · ${productoTransferencia.nombre}` : ''}`}>
         {productoTransferencia && <div className="space-y-4">
           <div className="rounded-lg bg-gray-50 p-3 text-sm">
             <div className="text-gray-500">Origen: {usuario?.sucursalNombre}</div>
@@ -627,21 +741,21 @@ export default function Productos() {
           </div>
           <div>
             <label className="label">Sucursal destino</label>
-            <select className="input" value={sucursalDestino} onChange={(e) => { setSucursalDestino(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }}>
+            <select className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={sucursalDestino} onChange={(e) => setSucursalDestino(e.target.value)}>
               {(usuario?.sucursales || []).filter((s) => s.id !== usuario?.sucursalId).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
             </select>
           </div>
           <div>
             <label className="label">Cantidad a transferir</label>
-            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} className="input" value={cantidadTransferencia} onChange={(e) => { setCantidadTransferencia(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }} placeholder="Ej. 12" />
+            <input type="number" min="0.001" step="0.001" max={productoTransferencia.stock} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="input" value={cantidadTransferencia} onChange={(e) => setCantidadTransferencia(e.target.value)} placeholder="Ej. 12" />
           </div>
           <div>
             <label className="label">Motivo *</label>
-            <textarea className="input min-h-20" value={motivoTransferencia} onChange={(e) => { setMotivoTransferencia(e.target.value); setClaveTransferencia(nuevaClaveTransferencia()); }} placeholder="Ej. Reposición de mercadería para el otro local" />
+            <textarea className="input min-h-20" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={motivoTransferencia} onChange={(e) => setMotivoTransferencia(e.target.value)} placeholder="Ej. Reposición de mercadería para el otro local" />
           </div>
           <div className="flex justify-end gap-2">
-            <button onClick={() => setProductoTransferencia(null)} className="btn-secundario">Cancelar</button>
-            <button onClick={guardarTransferencia} className="btn-primario">Confirmar transferencia</button>
+            <button onClick={() => setProductoTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button>
+            <button onClick={guardarTransferencia} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="btn-primario disabled:opacity-50">{guardandoTransferencia ? 'Registrando…' : 'Confirmar transferencia'}</button>
           </div>
         </div>}
       </Modal>
@@ -650,7 +764,7 @@ export default function Productos() {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="text-sm text-gray-500">Administre presentaciones, códigos de barras, precios y existencias por sucursal.</p>
-            {esAdmin && <button onClick={nuevaVariante} className="btn-ambar flex items-center gap-2"><Plus size={15} /> Nueva variante</button>}
+            {esAdmin && <button onClick={nuevaVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-ambar flex items-center gap-2"><Plus size={15} /> Nueva variante</button>}
           </div>
           {cargandoVariantes ? <p className="py-6 text-center text-sm text-gray-500">Cargando presentaciones…</p>
             : variantes.length === 0 ? <div className="rounded-lg bg-gray-50 p-5 text-center text-sm text-gray-500">Este producto aún no tiene variantes. Cree presentaciones como unidad, six-pack, caja o tamaño.</div>
@@ -666,10 +780,10 @@ export default function Productos() {
                 <td className={`p-2 text-right font-semibold ${Number(v.stock || 0) <= Number(v.stockMinimo || 0) ? 'text-red-600' : ''}`}>{Number(v.stock || 0)}</td>
                 <td className="p-2 text-center"><span className={`badge ${v.activo ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{v.activo ? 'Activa' : 'Inactiva'}</span></td>
                 <td className="p-2"><div className="flex justify-center gap-1">
-                  {esAdmin && (usuario?.sucursales?.length||0)>1 && <button onClick={() => abrirTransferenciaVariante(v)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Transferir presentación"><Send size={14}/></button>}
-                  {esAdmin && <button onClick={() => abrirAjusteVariante(v)} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" title="Entrada o salida de stock"><ArrowLeftRight size={14}/></button>}
-                  {esAdmin && <button onClick={() => editarVariante(v)} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Editar variante"><Pencil size={14}/></button>}
-                  {esAdmin && <button onClick={() => cambiarEstadoVariante(v)} className="p-1.5 rounded hover:bg-red-50 text-red-600" title={v.activo ? 'Desactivar' : 'Activar'}><Trash2 size={14}/></button>}
+                  {esAdmin && (usuario?.sucursales?.length||0)>1 && <button onClick={() => abrirTransferenciaVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700" title="Transferir presentación"><Send size={14}/></button>}
+                  {esAdmin && <button onClick={() => abrirAjusteVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-amber-50 text-amber-700" title="Entrada o salida de stock"><ArrowLeftRight size={14}/></button>}
+                  {esAdmin && <button onClick={() => editarVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-blue-50 text-blue-700 disabled:opacity-40" title="Editar variante"><Pencil size={14}/></button>}
+                  {esAdmin && <button onClick={() => cambiarEstadoVariante(v)} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="p-1.5 rounded hover:bg-red-50 text-red-600 disabled:opacity-40" title={v.activo ? 'Desactivar' : 'Activar'}><Trash2 size={14}/></button>}
                 </div></td>
               </tr>)}</tbody>
             </table></div>}
@@ -677,13 +791,13 @@ export default function Productos() {
         </div>
       </Modal>
 
-      <Modal abierto={!!varianteTransferencia} alCerrar={() => setVarianteTransferencia(null)} titulo={`Transferir presentación${varianteTransferencia ? ` · ${varianteTransferencia.nombre}` : ''}`}>
+      <Modal abierto={!!varianteTransferencia} alCerrar={() => { if (!transferenciaEnCurso.current) setVarianteTransferencia(null); }} titulo={`Transferir presentación${varianteTransferencia ? ` · ${varianteTransferencia.nombre}` : ''}`}>
         {varianteTransferencia && <div className="space-y-4">
           <div className="rounded-lg bg-gray-50 p-3 text-sm"><div className="text-gray-500">Origen: {usuario?.sucursalNombre}</div><div className="text-xl font-bold text-primario-700">Disponible: {Number(varianteTransferencia.stock||0)}</div></div>
-          <div><label className="label">Sucursal destino</label><select className="input" value={destinoVariante} onChange={(e)=>{setDestinoVariante(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
-          <div><label className="label">Cantidad</label><input className="input" type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>{setCantidadVarianteTransferencia(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}} /></div>
-          <div><label className="label">Motivo *</label><textarea className="input min-h-20" value={motivoVarianteTransferencia} onChange={(e)=>{setMotivoVarianteTransferencia(e.target.value);setClaveVarianteTransferencia(nuevaClaveTransferencia());}} placeholder="Reposición de presentación para otro local" /></div>
-          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} className="btn-secundario">Cancelar</button><button onClick={guardarTransferenciaVariante} className="btn-primario">Confirmar transferencia</button></div>
+          <div><label className="label">Sucursal destino</label><select className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={destinoVariante} onChange={(e)=>setDestinoVariante(e.target.value)}>{(usuario?.sucursales||[]).filter((s)=>s.id!==usuario?.sucursalId).map((s)=><option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
+          <div><label className="label">Cantidad</label><input className="input" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} type="number" min="0.001" step="0.001" max={Number(varianteTransferencia.stock||0)} value={cantidadVarianteTransferencia} onChange={(e)=>setCantidadVarianteTransferencia(e.target.value)} /></div>
+          <div><label className="label">Motivo *</label><textarea className="input min-h-20" disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} value={motivoVarianteTransferencia} onChange={(e)=>setMotivoVarianteTransferencia(e.target.value)} placeholder="Reposición de presentación para otro local" /></div>
+          <div className="flex justify-end gap-2"><button onClick={()=>setVarianteTransferencia(null)} disabled={guardandoTransferencia} className="btn-secundario disabled:opacity-50">Cancelar</button><button onClick={guardarTransferenciaVariante} disabled={guardandoTransferencia || (import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled)} className="btn-primario disabled:opacity-50">{guardandoTransferencia?'Registrando…':'Confirmar transferencia'}</button></div>
         </div>}
       </Modal>
 
@@ -696,7 +810,7 @@ export default function Productos() {
           <div><label className="label">Precio mayoreo (S/)</label><input className="input" type="number" min="0.01" step="0.01" value={formVariante.precioMayoreo || ''} onChange={(e) => setFormVariante({ ...formVariante, precioMayoreo: e.target.value ? Number(e.target.value) : undefined })}/></div>
           {varianteEditando && <div className="sm:col-span-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={formVariante.activo} onChange={(e) => setFormVariante({ ...formVariante, activo: e.target.checked })}/> Presentación activa</label></div>}
         </div>
-        <div className="flex justify-end gap-2 mt-5"><button onClick={() => setModalVarianteForm(false)} className="btn-secundario">Cancelar</button><button onClick={guardarVariante} className="btn-primario">Guardar presentación</button></div>
+        <div className="flex justify-end gap-2 mt-5"><button onClick={() => setModalVarianteForm(false)} className="btn-secundario">Cancelar</button><button onClick={guardarVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Guardar presentación</button></div>
       </Modal>
 
       <Modal abierto={!!varianteAjuste} alCerrar={() => setVarianteAjuste(null)} titulo={`Movimiento de stock${varianteAjuste ? ` · ${varianteAjuste.nombre}` : ''}`}>
@@ -705,7 +819,7 @@ export default function Productos() {
           <div><label className="label">Tipo de movimiento</label><select className="input" value={tipoAjusteVariante} onChange={(e) => setTipoAjusteVariante(e.target.value as 'ENTRADA' | 'SALIDA')}><option value="ENTRADA">Entrada / reposición</option><option value="SALIDA">Salida / merma / ajuste</option></select></div>
           <div><label className="label">Cantidad</label><input className="input" type="number" min="0.001" step="0.001" value={cantidadAjusteVariante} onChange={(e) => setCantidadAjusteVariante(e.target.value)}/></div>
           <div><label className="label">Motivo *</label><textarea className="input min-h-20" value={motivoAjusteVariante} onChange={(e) => setMotivoAjusteVariante(e.target.value)} placeholder="Ej. Compra de 10 packs al proveedor"/></div>
-          <div className="flex justify-end gap-2"><button onClick={() => setVarianteAjuste(null)} className="btn-secundario">Cancelar</button><button onClick={guardarAjusteVariante} className="btn-primario">Registrar movimiento</button></div>
+          <div className="flex justify-end gap-2"><button onClick={() => setVarianteAjuste(null)} className="btn-secundario">Cancelar</button><button onClick={guardarAjusteVariante} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Registrar movimiento</button></div>
         </div>}
       </Modal>
 
@@ -794,7 +908,7 @@ export default function Productos() {
         </div>
         <div className="flex justify-end gap-2 mt-5">
           <button onClick={() => setModalAbierto(false)} className="btn-secundario">Cancelar</button>
-          <button onClick={guardar} className="btn-primario">Guardar</button>
+          <button onClick={guardar} disabled={import.meta.env.VITE_AUTH_PROVIDER === 'supabase' && !inventoryWritesEnabled} className="btn-primario">Guardar</button>
         </div>
       </Modal>
     </div>
